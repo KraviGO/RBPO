@@ -1,1 +1,48 @@
+# Секреты и локальное окружение
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+build/
+dist/
+
+# Тесты и проверки
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Данные приложения
+/uploads/
+/storage/
+/models/
+*.db
+*.sqlite3
+
+# Медиафайлы (тестовые записи в репозиторий не кладём)
+*.mp3
+*.wav
+*.m4a
+*.ogg
+*.mp4
+*.mkv
+*.webm
+
+# Отчёты сканеров, сохраняются как артефакты CI
+/reports/
+
+# IDE и ОС
+.vscode/
+.idea/
 .DS_Store
+Thumbs.db
