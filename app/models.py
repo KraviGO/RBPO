@@ -43,6 +43,7 @@ class Workspace(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     owner_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
     personal: Mapped[bool] = mapped_column(default=True)
+    name: Mapped[str] = mapped_column(String(120), default="Личное пространство")
 
     __table_args__ = (
         Index("uq_workspace_personal_owner", "owner_id", unique=True, postgresql_where=personal.is_(True)),
@@ -57,6 +58,21 @@ class Membership(Base):
     role: Mapped[str] = mapped_column(String(12))
 
     __table_args__ = (CheckConstraint("role IN ('editor', 'viewer')", name="ck_membership_role"),)
+
+
+class WorkspaceInvite(Base):
+    __tablename__ = "workspace_invites"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    role: Mapped[str] = mapped_column(String(12))
+    status: Mapped[str] = mapped_column(String(12), default="active")
+
+    __table_args__ = (
+        CheckConstraint("role IN ('editor', 'viewer')", name="ck_invite_role"),
+        CheckConstraint("status IN ('active', 'used', 'revoked')", name="ck_invite_status"),
+    )
 
 
 class Upload(Base):

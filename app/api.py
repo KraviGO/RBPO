@@ -28,8 +28,8 @@ class EditTranscript(BaseModel):
     texts: list[Annotated[str, Field(min_length=1, max_length=4_000)]] = Field(min_length=1, max_length=20_000)
 
 
-def load_workspace(db: Session, workspace_id: UUID) -> Workspace:
-    workspace = db.get(Workspace, workspace_id)
+def load_workspace(db: Session, workspace_id: UUID, *, lock: bool = False) -> Workspace:
+    workspace = db.get(Workspace, workspace_id, with_for_update=lock)
     if workspace is None:
         raise HTTPException(404, "not_found")
     return workspace
@@ -109,7 +109,7 @@ def enqueue_upload(
     job_id = uuid4()
     destination = object_path(root, upload_id)
     with Session(engine()) as db, db.begin():
-        workspace = load_workspace(db, workspace_id)
+        workspace = load_workspace(db, workspace_id, lock=True)
         plan = require_access(db, workspace, actor, "upload")
         check_media(media, plan.max_duration_seconds, plan.video)
         db.add(Upload(
@@ -132,7 +132,7 @@ def job_in_workspace(db: Session, job_id: UUID, *, lock: bool = False):
         .where(Job.id == job_id)
     )
     if lock:
-        query = query.with_for_update(of=Job)
+        query = query.with_for_update(of=(Job, Workspace))
     row = db.execute(query).one_or_none()
     if row is None:
         raise HTTPException(404, "not_found")

@@ -181,7 +181,7 @@ Web/API (Python) ------------------------> PostgreSQL
 
 ## 10. Локальный запуск
 
-Для локальной демонстрации части M2 нужны Python 3.12, PostgreSQL 16, ffmpeg и ffprobe. Команды запускаются из корня репозитория. Пример ниже поднимает отдельную учебную БД на loopback. Вместо контейнера можно использовать локальный PostgreSQL и указать его адрес в `.env`.
+Для локальной демонстрации этапа 3 нужны Python 3.12, PostgreSQL 16, ffmpeg и ffprobe. Команды запускаются из корня репозитория. Пример ниже поднимает отдельную учебную БД на loopback. Вместо контейнера можно использовать локальный PostgreSQL и указать его адрес в `.env`.
 
 ```bash
 docker run --rm -d --name transcribai-db \
@@ -198,7 +198,7 @@ set +a
 python -m alembic upgrade head
 ```
 
-Миграция создаёт схему и тарифы Free и Pro. Для создания учётной записи поддержки задайте в окружении `TRANSCRIBO_SUPPORT_EMAIL` и `TRANSCRIBO_SUPPORT_PASSWORD`, затем выполните `python -m app.seed support`. Пароль задаётся локально и сохраняется в БД только в виде адаптивного хеша.
+Миграции создают общую схему для API и обработчика, а также тарифы Free и Pro. Для создания учётной записи поддержки задайте в окружении `TRANSCRIBO_SUPPORT_EMAIL` и `TRANSCRIBO_SUPPORT_PASSWORD`, затем выполните `python -m app.seed support`. Пароль задаётся локально и сохраняется в БД только в виде адаптивного хеша.
 
 В первом терминале с тем же окружением запустите API.
 
@@ -212,12 +212,14 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 TRANSCRIBO_RECOGNIZER=stub python -m worker.main
 ```
 
-`GET /health` возвращает `200` и `{"status":"ok"}`. OpenAPI доступен на `http://127.0.0.1:8000/docs`. Для сквозного сценария с локальной тестовой учётной записью выполните команды ниже. Серверный токен выпускается только командой в локальной БД и действует четыре часа.
+`GET /health` возвращает `200` и `{"status":"ok"}`. OpenAPI доступен на `http://127.0.0.1:8000/docs`. Зарегистрируйте учебную учётную запись через `POST /auth/register` и получите токен через `POST /auth/login`. Пароль при регистрации должен содержать не менее 12 символов. Регистрация автоматически создаёт личное пространство. В Swagger токен можно ввести в **Authorize**, а в терминале сохранить в переменной `TRANSCRIBO_TOKEN`. Токен, выданный входом, действует один час.
+
+Команды ниже выполняют сквозной сценарий с таким токеном. При пустой переменной пример создаёт отдельную учебную учётную запись через локальную команду `app.seed demo` и использует её четырёхчасовой токен.
 
 ```bash
 (
 set -e
-TRANSCRIBO_TOKEN=$(python -m app.seed demo --email student@example.test)
+TRANSCRIBO_TOKEN="${TRANSCRIBO_TOKEN:-$(python -m app.seed demo --email student@example.test)}"
 WORKSPACE_ID=$(curl -fsS -H "Authorization: Bearer $TRANSCRIBO_TOKEN" \
   http://127.0.0.1:8000/workspaces/personal | python -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 SAMPLE_PATH=$(mktemp "${TMPDIR:-/tmp}/transcribai-sample.XXXXXXXX")
@@ -256,4 +258,4 @@ TRANSCRIBO_RECOGNIZER=whisper TRANSCRIBO_WHISPER_LOCAL_ONLY=true python -m worke
 TRANSCRIBO_TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:55432/postgres python -m pytest -q
 ```
 
-Эта версия демонстрирует приём и обработку медиа в личном пространстве, проверку прав, версии и экспорт. Пользовательская регистрация, управление общими пространствами, служебный API поддержки, платежи и учёт месячных минут добавляются в задачах M1 и M3. Полный Docker Compose-стенд относится к этапу 4.
+Владелец с действующим Pro может создать общее пространство через `POST /workspaces` и пригласить редактора или наблюдателя. Принятие приглашения, отзыв и исключение участника проверяются в интеграционных тестах. Для учебной демонстрации Pro можно воспользоваться отдельной командой `app.seed demo --pro`. Оплата, месячный учёт минут и служебные маршруты поддержки добавляются отдельно. Полный Docker Compose-стенд относится к этапу 4.

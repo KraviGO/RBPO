@@ -9,7 +9,7 @@ from app.config import settings
 
 @lru_cache
 def engine():
-    return create_engine(settings().database_url, pool_pre_ping=True)
+    return create_engine(settings().database_url, hide_parameters=True, pool_pre_ping=True)
 
 
 def now() -> datetime:

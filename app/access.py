@@ -1,45 +1,68 @@
+from dataclasses import dataclass
 from hashlib import sha256
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, HTTPException
+from fastapi import HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db import engine, now
+from app.db import now
 from app.models import Account, LoginSession, Membership, Plan, Workspace
 
 bearer = HTTPBearer(auto_error=False, scheme_name="Session")
+
+
+@dataclass(frozen=True)
+class AuthenticatedAccount:
+    id: UUID
+    email: str
 
 
 def token_digest(token: str) -> str:
     return sha256(token.encode()).hexdigest()
 
 
-def current_account(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-) -> UUID:
-    if credentials is not None and 1 <= len(credentials.credentials) <= 256:
-        with Session(engine()) as db:
-            account = db.scalar(
-                select(Account.id)
+def unauthorized() -> HTTPException:
+    return HTTPException(401, "Invalid credentials", headers={"WWW-Authenticate": "Bearer"})
+
+
+def find_account(db: Session, credentials: HTTPAuthorizationCredentials | None) -> AuthenticatedAccount:
+    if credentials is not None:
+        token = credentials.credentials
+        if credentials.scheme.casefold() == "bearer" and len(token) == 43 and token.isascii():
+            account = db.execute(
+                select(Account.id, Account.email)
                 .join(LoginSession, LoginSession.account_id == Account.id)
                 .where(
-                    LoginSession.token_hash == token_digest(credentials.credentials),
+                    LoginSession.token_hash == token_digest(token),
                     LoginSession.expires_at > now(),
                     Account.is_support.is_(False),
                 )
-            )
+            ).one_or_none()
             if account is not None:
-                return account
-    raise HTTPException(401, "authentication_required", headers={"WWW-Authenticate": "Bearer"})
+                return AuthenticatedAccount(id=account.id, email=account.email)
+    raise unauthorized()
+
+
+def authenticated_account(request: Request) -> AuthenticatedAccount:
+    account = getattr(request.state, "authenticated_account", None)
+    if account is None:
+        raise unauthorized()
+    return account
+
+
+def current_account(request: Request) -> UUID:
+    return authenticated_account(request).id
+
+
+def has_active_pro(db: Session, owner_id: UUID) -> bool:
+    owner = db.get(Account, owner_id)
+    return owner is not None and owner.pro_until is not None and owner.pro_until > now()
 
 
 def workspace_plan(db: Session, workspace: Workspace) -> Plan:
-    owner = db.get(Account, workspace.owner_id)
-    active_pro = owner.pro_until is not None and owner.pro_until > now()
-    return db.get(Plan, "pro" if active_pro else "free")
+    return db.get(Plan, "pro" if has_active_pro(db, workspace.owner_id) else "free")
 
 
 def workspace_role(db: Session, workspace: Workspace, account_id: UUID) -> str:

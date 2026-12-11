@@ -11,7 +11,7 @@ from sqlalchemy.engine import make_url
 
 from app.config import settings
 from app.db import engine
-from app.main import app
+from app.main import create_app
 
 
 @pytest.fixture
@@ -45,5 +45,5 @@ def database(monkeypatch, tmp_path):
 
 @pytest.fixture
 def client(database):
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         yield client
