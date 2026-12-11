@@ -6,6 +6,7 @@ from fastapi import Depends, FastAPI
 from app.api import router as media_router
 from app.auth import router as auth_router
 from app.auth_guard import require_authentication
+from app.billing.router import router as billing_router
 from app.config import settings
 from app.errors import install_error_handling
 from app.logging_setup import configure_logging
@@ -30,6 +31,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(media_router)
     app.include_router(workspace_router)
+    app.include_router(billing_router)
     return app
 
 

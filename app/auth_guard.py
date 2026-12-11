@@ -16,6 +16,7 @@ PUBLIC_ROUTES = frozenset({
     ("POST", "/auth/login"),
     ("GET", "/tariffs"),
     ("GET", "/health"),
+    ("POST", "/billing/webhook"),
 })
 
 
