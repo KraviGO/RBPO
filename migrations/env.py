@@ -3,6 +3,7 @@ from alembic import context
 from app.config import settings
 from app.db import engine
 from app.models import Base
+import app.billing.models
 
 
 if context.is_offline_mode():
