@@ -26,3 +26,9 @@
 | M2 | 3.19, 3.21, 3.23 | [Локальный запуск](PROJECT.md#10-локальный-запуск), [EC-02](docs/evidence/EC-02-upload-validation.md) и отметки о проверенных свойствах в документации безопасности. |
 | M1 | 3.3, 3.4, 3.10 | [Регистрация и вход](app/auth.py), [защита маршрутов](app/auth_guard.py), [рабочие пространства и приглашения](app/workspaces.py). |
 | M2 | Интеграция этапа 3 | Сведены учётные записи, сессии, пространства и операции с медиа к общей схеме PostgreSQL. [Сквозные тесты](tests/test_stage3_integration.py). |
+| M3 | 3.16 | [Единая обработка ошибок](app/errors.py) с идентификатором запроса и [журнал с перечнем разрешённых полей](app/logging_setup.py), [тесты](tests/test_errors_logging.py) |
+| M3 | 3.14 | [Учебный платёжный провайдер](payment_stub/main.py) с подписанным уведомлением и ограничением адреса возврата, [тесты](tests/test_payment_stub.py) |
+| M3 | 3.8, 3.9 | [Резерв и закрытие минут](app/billing/minutes.py) с месячным лимитом тарифа, подключение к [загрузке](app/api.py) и [обработчику](worker/main.py), [миграция](migrations/versions/0003_billing.py), [тесты](tests/test_minutes.py) |
+| M3 | 3.15 | [Заказ и активация подписки по уведомлению](app/billing/payments.py) со сверкой заказа и защитой от повторной обработки, [маршруты](app/billing/router.py), [тесты](tests/test_payment_notifications.py) |
+| M3 | 3.22 | Цепочка подтверждения свойства по сценариям T-12, T-13, T-14. [EC-03](docs/evidence/EC-03-payment-notification.md) |
+| M3 | 3.23 | Раздел «Реализация» в [D-03](docs/design-decisions.md#d-03) |
