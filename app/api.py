@@ -216,7 +216,7 @@ def srt_time(seconds: float) -> str:
 @router.get("/transcripts/{job_id}/export/{format}")
 def export_transcript(job_id: UUID, format: str, actor: Actor, db: Database):
     job, workspace = job_in_workspace(db, job_id)
-    plan = require_access(db, workspace, actor, "read")
+    plan = require_access(db, workspace, actor, "export")
     version = latest_version(db, job)
     if format == "txt":
         content = "\n".join(segment["text"] for segment in version.segments)
