@@ -7,6 +7,8 @@ from app.api import router as media_router
 from app.auth import router as auth_router
 from app.auth_guard import require_authentication
 from app.config import settings
+from app.errors import install_error_handling
+from app.logging_setup import configure_logging
 from app.workspaces import router as workspace_router
 
 
@@ -17,7 +19,9 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
+    configure_logging()
     app = FastAPI(title="TranscribAI", dependencies=[Depends(require_authentication)], lifespan=lifespan)
+    install_error_handling(app)
 
     @app.get("/health")
     def health():
