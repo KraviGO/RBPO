@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -20,6 +21,11 @@ from app.storage import object_path
 router = APIRouter()
 Actor = Annotated[UUID, Depends(current_account)]
 Database = Annotated[Session, Depends(session)]
+
+
+class EditTranscript(BaseModel):
+    expected_version: int = Field(ge=1)
+    texts: list[Annotated[str, Field(min_length=1, max_length=4_000)]] = Field(min_length=1, max_length=20_000)
 
 
 def load_workspace(db: Session, workspace_id: UUID) -> Workspace:
@@ -168,3 +174,33 @@ def read_transcript(job_id: UUID, actor: Actor, db: Database):
     job, workspace = job_in_workspace(db, job_id)
     require_access(db, workspace, actor, "read")
     return version_data(latest_version(db, job))
+
+
+@router.get("/transcripts/{job_id}/versions")
+def transcript_history(job_id: UUID, actor: Actor, db: Database):
+    job, workspace = job_in_workspace(db, job_id)
+    require_access(db, workspace, actor, "history")
+    latest_version(db, job)
+    versions = db.scalars(
+        select(TranscriptVersion).where(TranscriptVersion.job_id == job_id).order_by(TranscriptVersion.version)
+    )
+    return [version_data(version) for version in versions]
+
+
+@router.patch("/transcripts/{job_id}")
+def edit_transcript(job_id: UUID, edit: EditTranscript, actor: Actor, db: Database):
+    with db.begin():
+        job, workspace = job_in_workspace(db, job_id, lock=True)
+        require_access(db, workspace, actor, "edit")
+        previous = latest_version(db, job)
+        if previous.version != edit.expected_version:
+            raise HTTPException(409, "version_conflict")
+        if len(edit.texts) != len(previous.segments) or any(not text.strip() for text in edit.texts):
+            raise HTTPException(422, "invalid_segments")
+        version = TranscriptVersion(
+            job_id=job_id, version=previous.version + 1, author_id=actor, created_at=now(),
+            segments=[dict(segment, text=text.strip()) for segment, text in zip(previous.segments, edit.texts)],
+        )
+        db.add(version)
+        result = version_data(version)
+    return result

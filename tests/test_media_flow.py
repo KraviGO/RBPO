@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import engine, now
-from app.models import Account, Job, Plan, TranscriptVersion, Upload
+from app.models import Account, Job, Membership, Plan, TranscriptVersion, Upload, Workspace
 from app.seed import seed_demo, seed_support
 from app.storage import object_path
 from worker.main import claim_next, finish, run_once
@@ -130,8 +130,10 @@ def test_another_account_cannot_read_or_change_a_job_or_transcript(client):
     assert client.get(f"/jobs/{job}").status_code == 401
     assert client.get(f"/jobs/{job}", headers=owner).status_code == 200
     assert client.get(f"/transcripts/{job}", headers=owner).status_code == 200
-    for route in [f"/jobs/{job}", f"/transcripts/{job}"]:
+    for route in [f"/jobs/{job}", f"/transcripts/{job}", f"/transcripts/{job}/versions"]:
         assert client.get(route, headers=outsider).status_code == 404
+    assert client.patch(f"/transcripts/{job}", json={"expected_version": 1, "texts": ["Новый текст"]},
+                        headers=outsider).status_code == 404
     assert submit(client, outsider, workspace).status_code == 404
 
 
@@ -190,3 +192,41 @@ def test_concurrent_claims_assign_a_job_once_and_duplicate_completion_is_rejecte
     segments = [{"start": 0.0, "end": 0.1, "text": "Результат"}]
     assert finish(claimed[0], segments=segments)
     assert not finish(claimed[0], segments=segments)
+
+
+def test_transcript_edit_preserves_history_and_rejects_stale_version(client):
+    user = auth("owner@example.test")
+    job = enqueue(client, user, personal(client, user))
+    assert run_once()
+    url = f"/transcripts/{job}"
+    edit = {"expected_version": 1, "texts": ["Исправленный текст"]}
+    response = client.patch(url, headers=user, json=edit)
+    assert response.status_code == 200
+    version = response.json()
+    assert version["version"] == 2
+    assert version["created_at"]
+    with Session(engine()) as db:
+        assert version["author_id"] == str(db.scalar(select(Account.id).where(Account.email == "owner@example.test")))
+    assert client.patch(url, headers=user, json=edit).status_code == 409
+    history = client.get(f"{url}/versions", headers=user).json()
+    assert [item["text"] for item in history] == ["Учебная расшифровка", "Исправленный текст"]
+    assert history[0]["segments"][0]["end"] == history[1]["segments"][0]["end"]
+
+
+def test_pro_workspace_viewer_cannot_edit(client):
+    owner = auth("pro@example.test", pro=True)
+    viewer = auth("viewer@example.test")
+    with Session(engine()) as db, db.begin():
+        owner_id = db.scalar(select(Account.id).where(Account.email == "pro@example.test"))
+        viewer_id = db.scalar(select(Account.id).where(Account.email == "viewer@example.test"))
+        workspace = Workspace(owner_id=owner_id, personal=False)
+        db.add(workspace)
+        db.flush()
+        workspace_id = str(workspace.id)
+        db.add(Membership(workspace_id=workspace.id, account_id=viewer_id, role="viewer"))
+    job = enqueue(client, owner, workspace_id)
+    assert run_once()
+    url = f"/transcripts/{job}"
+    assert client.get(url, headers=viewer).status_code == 200
+    assert client.get(f"{url}/versions", headers=viewer).status_code == 403
+    assert client.patch(url, headers=viewer, json={"expected_version": 1, "texts": ["Правка"]}).status_code == 403
