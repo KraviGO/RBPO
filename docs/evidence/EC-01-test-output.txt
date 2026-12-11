@@ -1,0 +1,8 @@
+AC-06.1: own=200; other owner=200; distinct text verified
+AC-06.2 / related: GET /transcripts/<foreign-id> -> 404; no protected content
+AC-06.2 / related: GET /transcripts/<foreign-id>/versions -> 404; no protected content
+AC-06.2 / related: GET /transcripts/<foreign-id>/export/txt -> 404; no protected content
+AC-06.2 / related: GET /jobs/<foreign-id> -> 404; no protected content
+ID spoof=404; foreign PATCH=404; owner read=200; DB unchanged
+.
+1 passed in 0.12s
