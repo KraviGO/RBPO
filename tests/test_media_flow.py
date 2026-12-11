@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 import io
+import subprocess
 from uuid import UUID
 import wave
 
@@ -239,3 +240,22 @@ def test_pro_workspace_viewer_can_export_srt_but_cannot_edit(client):
         db.execute(update(Account).where(Account.id == owner_id).values(pro_until=now() - timedelta(seconds=1)))
     assert client.get(f"{url}/export/srt", headers=viewer).status_code == 403
     assert client.get(f"{url}/export/txt", headers=viewer).status_code == 200
+
+
+def test_video_is_classified_from_content_and_audio_is_extracted(client, tmp_path):
+    video = tmp_path / "lesson.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=10",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=16000", "-t", "0.5",
+            "-c:v", "mpeg4", "-c:a", "aac", str(video),
+        ],
+        check=True,
+    )
+    payload = video.read_bytes()
+    free = auth("free@example.test")
+    pro = auth("pro@example.test", pro=True)
+    assert submit(client, free, personal(client, free), payload, **{"Content-Type": "audio/wav"}).status_code == 403
+    job = enqueue(client, pro, personal(client, pro), payload)
+    assert run_once()
+    assert client.get(f"/transcripts/{job}", headers=pro).json()["text"] == "Учебная расшифровка"

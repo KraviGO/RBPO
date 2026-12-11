@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     decode_seconds: float = Field(default=180, gt=0)
     recognition_seconds: float = Field(default=1800, gt=0)
     worker_poll_seconds: float = Field(default=1, gt=0)
-    recognizer: Literal["stub", "whisper"] = "stub"
+    recognizer: Literal["stub", "whisper"] = "whisper"
     whisper_model: str = "tiny"
     whisper_local_only: bool = True
     support_email: str | None = None
