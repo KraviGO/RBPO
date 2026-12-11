@@ -1,17 +1,20 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 import io
 from uuid import UUID
 import wave
 
 from argon2 import PasswordHasher
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import engine, now
-from app.models import Account, Job, Plan, Upload
+from app.models import Account, Job, Plan, TranscriptVersion, Upload
 from app.seed import seed_demo, seed_support
 from app.storage import object_path
+from worker.main import claim_next, finish, run_once
 
 
 def wav_bytes(seconds=0.3, sample_rate=8000):
@@ -108,3 +111,33 @@ def test_upload_accepts_exact_size_and_duration_limits(client):
     assert sorted(path.stat().st_size for path in (settings().storage / "files").iterdir()) == [
         len(second_at_duration_limit), 65_536,
     ]
+
+
+def test_concurrent_claims_assign_a_job_once_and_duplicate_completion_is_rejected(client):
+    user = auth("owner@example.test")
+    enqueue(client, user, personal(client, user))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = list(pool.map(claim_next, [60, 60]))
+    claimed = [attempt for attempt in attempts if attempt is not None]
+    assert len(claimed) == 1
+    segments = [{"start": 0.0, "end": 0.1, "text": "Результат"}]
+    assert finish(claimed[0], segments=segments)
+    assert not finish(claimed[0], segments=segments)
+
+
+def test_worker_publishes_transcript_and_marks_lost_attempt(client):
+    user = auth("worker@example.test")
+    workspace = personal(client, user)
+    first_id = enqueue(client, user, workspace)
+    queued_id = enqueue(client, user, workspace)
+    attempt = claim_next(120)
+    assert str(attempt.job_id) == first_id
+    with Session(engine()) as db, db.begin():
+        db.execute(update(Job).where(Job.id == attempt.job_id).values(lease_until=now() - timedelta(seconds=1)))
+    assert not finish(attempt, segments=[{"start": 0.0, "end": 0.1, "text": "Поздний результат"}])
+    assert run_once()
+    with Session(engine()) as db:
+        assert db.get(Job, UUID(first_id)).error_code == "worker_lost"
+        ready_job = db.get(Job, UUID(queued_id))
+        assert ready_job.status == "ready"
+        assert db.get(TranscriptVersion, (ready_job.id, 1)).segments[0]["text"] == "Учебная расшифровка"
