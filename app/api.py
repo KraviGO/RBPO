@@ -14,7 +14,7 @@ from app.access import current_account, require_access
 from app.config import Settings, settings
 from app.db import engine, now, session
 from app.media import InvalidMedia, Media, probe
-from app.models import Job, Upload, Workspace
+from app.models import Job, TranscriptVersion, Upload, Workspace
 from app.storage import object_path
 
 router = APIRouter()
@@ -116,3 +116,55 @@ def enqueue_upload(
         destination.parent.mkdir(mode=0o700, exist_ok=True)
         temporary.replace(destination)
     return {"id": job_id, "status": "queued"}
+
+
+def job_in_workspace(db: Session, job_id: UUID, *, lock: bool = False):
+    query = (
+        select(Job, Workspace)
+        .join(Upload, Upload.id == Job.upload_id)
+        .join(Workspace, Workspace.id == Upload.workspace_id)
+        .where(Job.id == job_id)
+    )
+    if lock:
+        query = query.with_for_update(of=Job)
+    row = db.execute(query).one_or_none()
+    if row is None:
+        raise HTTPException(404, "not_found")
+    return row
+
+
+@router.get("/jobs/{job_id}")
+def job_status(job_id: UUID, actor: Actor, db: Database):
+    job, workspace = job_in_workspace(db, job_id)
+    require_access(db, workspace, actor, "status")
+    return {"id": job.id, "status": job.status, "error_code": job.error_code}
+
+
+def latest_version(db: Session, job: Job) -> TranscriptVersion:
+    if job.status != "ready":
+        raise HTTPException(404, "not_found")
+    transcript = db.scalar(
+        select(TranscriptVersion)
+        .where(TranscriptVersion.job_id == job.id)
+        .order_by(TranscriptVersion.version.desc()).limit(1)
+    )
+    if transcript is None:
+        raise HTTPException(404, "not_found")
+    return transcript
+
+
+def version_data(version: TranscriptVersion) -> dict:
+    return {
+        "version": version.version,
+        "author_id": version.author_id,
+        "created_at": version.created_at,
+        "segments": version.segments,
+        "text": "\n".join(segment["text"] for segment in version.segments),
+    }
+
+
+@router.get("/transcripts/{job_id}")
+def read_transcript(job_id: UUID, actor: Actor, db: Database):
+    job, workspace = job_in_workspace(db, job_id)
+    require_access(db, workspace, actor, "read")
+    return version_data(latest_version(db, job))

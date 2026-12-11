@@ -15,6 +15,7 @@ from app.models import Account, Job, Plan, TranscriptVersion, Upload
 from app.seed import seed_demo, seed_support
 from app.storage import object_path
 from worker.main import claim_next, finish, run_once
+from worker.recognition import RecognitionError
 
 
 def wav_bytes(seconds=0.3, sample_rate=8000):
@@ -81,17 +82,24 @@ def test_rejected_upload_leaves_no_job_or_artifact(client, payload, status, code
     assert not any(path.is_file() for path in settings().storage.rglob("*"))
 
 
-def test_valid_upload_uses_server_key(client):
+def test_valid_upload_uses_server_key_and_publishes_one_version(client):
     user = auth("files@example.test")
     workspace = personal(client, user)
     upload = submit(client, user, workspace, **{"Content-Disposition": 'attachment; filename="record.wav"'})
     assert upload.status_code == 202
+    job_id = upload.json()["id"]
+    assert client.get(f"/jobs/{job_id}", headers=user).json()["status"] == "queued"
+    assert client.get(f"/transcripts/{job_id}", headers=user).status_code == 404
     with Session(engine()) as db:
-        job = db.get(Job, UUID(upload.json()["id"]))
-        assert job.status == "queued"
-        source = object_path(settings().storage, job.upload_id)
-        assert source.read_bytes() == wav_bytes()
-        assert list((settings().storage / "files").iterdir()) == [source]
+        job = db.get(Job, UUID(job_id))
+        assert object_path(settings().storage, job.upload_id).read_bytes() == wav_bytes()
+        assert list((settings().storage / "files").iterdir()) == [object_path(settings().storage, job.upload_id)]
+    assert run_once()
+    assert not run_once()
+    assert client.get(f"/jobs/{job_id}", headers=user).json()["status"] == "ready"
+    result = client.get(f"/transcripts/{job_id}", headers=user).json()
+    assert result["version"] == 1
+    assert result["text"] == "Учебная расшифровка"
 
 
 def test_upload_accepts_exact_size_and_duration_limits(client):
@@ -113,6 +121,65 @@ def test_upload_accepts_exact_size_and_duration_limits(client):
     ]
 
 
+def test_another_account_cannot_read_or_change_a_job_or_transcript(client):
+    owner = auth("owner@example.test")
+    outsider = auth("outsider@example.test")
+    workspace = personal(client, owner)
+    job = enqueue(client, owner, workspace)
+    assert run_once()
+    assert client.get(f"/jobs/{job}").status_code == 401
+    assert client.get(f"/jobs/{job}", headers=owner).status_code == 200
+    assert client.get(f"/transcripts/{job}", headers=owner).status_code == 200
+    for route in [f"/jobs/{job}", f"/transcripts/{job}"]:
+        assert client.get(route, headers=outsider).status_code == 404
+    assert submit(client, outsider, workspace).status_code == 404
+
+
+def test_worker_lease_prevents_late_result_and_next_job_is_processed(client):
+    user = auth("worker@example.test")
+    workspace = personal(client, user)
+    lost_job = enqueue(client, user, workspace)
+    next_job = enqueue(client, user, workspace)
+    first = claim_next(120)
+    assert str(first.job_id) == lost_job
+    assert client.get(f"/jobs/{lost_job}", headers=user).json()["status"] == "processing"
+    with Session(engine()) as db, db.begin():
+        db.execute(update(Job).where(Job.id == first.job_id).values(lease_until=now() - timedelta(seconds=1)))
+    assert not finish(first, segments=[{"start": 0.0, "end": 0.1, "text": "Поздний результат"}])
+    assert run_once()
+    assert client.get(f"/jobs/{lost_job}", headers=user).json() == {
+        "id": lost_job, "status": "error", "error_code": "worker_lost",
+    }
+    assert client.get(f"/transcripts/{lost_job}", headers=user).status_code == 404
+    assert client.get(f"/jobs/{next_job}", headers=user).json()["status"] == "ready"
+
+
+def test_missing_source_fails_without_partial_transcript(client):
+    user = auth("owner@example.test")
+    job_id = enqueue(client, user, personal(client, user))
+    with Session(engine()) as db:
+        object_path(settings().storage, db.get(Job, UUID(job_id)).upload_id).unlink()
+    assert run_once()
+    assert client.get(f"/jobs/{job_id}", headers=user).json()["error_code"] == "source_not_found"
+    with Session(engine()) as db:
+        assert db.scalar(select(func.count()).select_from(TranscriptVersion)) == 0
+
+
+def test_processing_timeout_is_visible_and_does_not_publish_partial_result(client, monkeypatch):
+    user = auth("timeout@example.test")
+    job = enqueue(client, user, personal(client, user))
+
+    def timed_out(*_args):
+        raise RecognitionError("processing_timeout")
+
+    monkeypatch.setattr("worker.main.recognize", timed_out)
+    assert run_once()
+    assert client.get(f"/jobs/{job}", headers=user).json() == {
+        "id": job, "status": "error", "error_code": "processing_timeout",
+    }
+    assert client.get(f"/transcripts/{job}", headers=user).status_code == 404
+
+
 def test_concurrent_claims_assign_a_job_once_and_duplicate_completion_is_rejected(client):
     user = auth("owner@example.test")
     enqueue(client, user, personal(client, user))
@@ -123,21 +190,3 @@ def test_concurrent_claims_assign_a_job_once_and_duplicate_completion_is_rejecte
     segments = [{"start": 0.0, "end": 0.1, "text": "Результат"}]
     assert finish(claimed[0], segments=segments)
     assert not finish(claimed[0], segments=segments)
-
-
-def test_worker_publishes_transcript_and_marks_lost_attempt(client):
-    user = auth("worker@example.test")
-    workspace = personal(client, user)
-    first_id = enqueue(client, user, workspace)
-    queued_id = enqueue(client, user, workspace)
-    attempt = claim_next(120)
-    assert str(attempt.job_id) == first_id
-    with Session(engine()) as db, db.begin():
-        db.execute(update(Job).where(Job.id == attempt.job_id).values(lease_until=now() - timedelta(seconds=1)))
-    assert not finish(attempt, segments=[{"start": 0.0, "end": 0.1, "text": "Поздний результат"}])
-    assert run_once()
-    with Session(engine()) as db:
-        assert db.get(Job, UUID(first_id)).error_code == "worker_lost"
-        ready_job = db.get(Job, UUID(queued_id))
-        assert ready_job.status == "ready"
-        assert db.get(TranscriptVersion, (ready_job.id, 1)).segments[0]["text"] == "Учебная расшифровка"
