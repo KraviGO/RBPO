@@ -24,7 +24,7 @@ payment = ["httpx>=0.27,<1", "python-multipart>=0.0.18,<1"]
 speech = ["faster-whisper>=1.1,<2", "numpy>=1.26,<3"]
 
 [tool.setuptools.packages.find]
-include = ["app", "worker", "payment_stub"]
+include = ["app", "app.*", "worker", "worker.*", "payment_stub", "payment_stub.*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
