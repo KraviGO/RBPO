@@ -7,6 +7,7 @@ from app.api import router as media_router
 from app.auth import router as auth_router
 from app.auth_guard import require_authentication
 from app.config import settings
+from app.support import router as support_router
 from app.workspaces import router as workspace_router
 
 
@@ -26,6 +27,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(media_router)
     app.include_router(workspace_router)
+    app.include_router(support_router)
     return app
 
 
