@@ -19,6 +19,8 @@ PUBLIC_ROUTES = frozenset({
     ("GET", "/tariffs"),
     ("GET", "/health"),
     ("POST", "/billing/webhook"),
+    # Static return page after the provider redirect: no order data, no state change (D-03).
+    ("GET", "/billing/return"),
 })
 SUPPORT_ROUTES = frozenset({
     ("GET", "/support/jobs"),
