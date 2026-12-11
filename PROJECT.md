@@ -181,4 +181,81 @@ Web/API (Python) ------------------------> PostgreSQL
 
 ## 10. Локальный запуск
 
-Раздел будет заполнен, когда появится запускаемая версия.
+Для локальной демонстрации этапа 3 нужны Python 3.12, PostgreSQL 16, ffmpeg и ffprobe. Команды запускаются из корня репозитория. Пример ниже поднимает отдельную учебную БД на loopback. Вместо контейнера можно использовать локальный PostgreSQL и указать его адрес в `.env`.
+
+```bash
+docker run --rm -d --name transcribai-db \
+  -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:16-alpine
+docker exec transcribai-db pg_isready -U postgres
+
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[test]"
+[ -f .env ] || cp .env.example .env
+set -a
+source .env
+set +a
+python -m alembic upgrade head
+```
+
+Миграции создают общую схему для API и обработчика, а также тарифы Free и Pro. Для создания учётной записи поддержки задайте в окружении `TRANSCRIBO_SUPPORT_EMAIL` и `TRANSCRIBO_SUPPORT_PASSWORD`, затем выполните `python -m app.seed support`. Пароль задаётся локально и сохраняется в БД только в виде адаптивного хеша.
+
+В первом терминале с тем же окружением запустите API.
+
+```bash
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Во втором терминале с тем же окружением запустите обработчик.
+
+```bash
+TRANSCRIBO_RECOGNIZER=stub python -m worker.main
+```
+
+`GET /health` возвращает `200` и `{"status":"ok"}`. OpenAPI доступен на `http://127.0.0.1:8000/docs`. Зарегистрируйте учебную учётную запись через `POST /auth/register` и получите токен через `POST /auth/login`. Пароль при регистрации должен содержать не менее 12 символов. Регистрация автоматически создаёт личное пространство. В Swagger токен можно ввести в **Authorize**, а в терминале сохранить в переменной `TRANSCRIBO_TOKEN`. Токен, выданный входом, действует один час.
+
+Команды ниже выполняют сквозной сценарий с таким токеном. При пустой переменной пример создаёт отдельную учебную учётную запись через локальную команду `app.seed demo` и использует её четырёхчасовой токен.
+
+```bash
+(
+set -e
+TRANSCRIBO_TOKEN="${TRANSCRIBO_TOKEN:-$(python -m app.seed demo --email student@example.test)}"
+WORKSPACE_ID=$(curl -fsS -H "Authorization: Bearer $TRANSCRIBO_TOKEN" \
+  http://127.0.0.1:8000/workspaces/personal | python -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+SAMPLE_PATH=$(mktemp "${TMPDIR:-/tmp}/transcribai-sample.XXXXXXXX")
+trap 'rm -f -- "$SAMPLE_PATH"' EXIT
+ffmpeg -v error -y -f lavfi -i sine=frequency=440:duration=1 -c:a pcm_s16le -f wav "$SAMPLE_PATH"
+JOB_ID=$(curl -fsS -H "Authorization: Bearer $TRANSCRIBO_TOKEN" \
+  -H 'Content-Type: application/octet-stream' --data-binary "@$SAMPLE_PATH" \
+  "http://127.0.0.1:8000/workspaces/$WORKSPACE_ID/uploads" | python -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+for attempt in $(seq 1 30); do
+  JOB_STATUS=$(curl -fsS -H "Authorization: Bearer $TRANSCRIBO_TOKEN" \
+    "http://127.0.0.1:8000/jobs/$JOB_ID" | python -c 'import json,sys; print(json.load(sys.stdin)["status"])')
+  case "$JOB_STATUS" in
+    ready) break ;;
+    error) printf '%s\n' "Processing failed for $JOB_ID" >&2; exit 1 ;;
+  esac
+  sleep 1
+done
+[ "$JOB_STATUS" = ready ] || { printf '%s\n' "Job $JOB_ID is still pending" >&2; exit 1; }
+curl -fsS -H "Authorization: Bearer $TRANSCRIBO_TOKEN" "http://127.0.0.1:8000/transcripts/$JOB_ID/export/txt"
+)
+```
+
+Загрузка возвращает `202` и идентификатор задачи. Статус проходит путь `queued` → `processing` → `ready`. После `ready` выгрузка TXT содержит «Учебная расшифровка». Пример ожидает завершения обработки до 30 секунд. Для проверки SRT и загрузки видео создайте отдельную локальную тестовую учётную запись с `--pro`. Правки через `PATCH /transcripts/{id}` передают `expected_version` и массив `texts` в порядке существующих сегментов.
+
+Для настоящего распознавания установите расширение и один раз загрузите модель. Для проверки результата используйте синтезированную речь. Тон из примера предназначен для заглушки.
+
+```bash
+python -m pip install -e ".[speech]"
+python -c 'from faster_whisper.utils import download_model; download_model("tiny")'
+TRANSCRIBO_RECOGNIZER=whisper TRANSCRIBO_WHISPER_LOCAL_ONLY=true python -m worker.main
+```
+
+Для автотестов укажите адрес отдельного локального PostgreSQL. Тесты создают и удаляют собственные временные схемы, генерируют учебные файлы и используют заглушку распознавания.
+
+```bash
+TRANSCRIBO_TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:55432/postgres python -m pytest -q
+```
+
+Владелец с действующим Pro может создать общее пространство через `POST /workspaces` и пригласить редактора или наблюдателя. Принятие приглашения, отзыв и исключение участника проверяются в интеграционных тестах. Для учебной демонстрации Pro можно воспользоваться отдельной командой `app.seed demo --pro`. Оплата, месячный учёт минут и служебные маршруты поддержки добавляются отдельно. Полный Docker Compose-стенд относится к этапу 4.
