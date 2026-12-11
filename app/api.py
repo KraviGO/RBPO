@@ -1,0 +1,118 @@
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Annotated
+from uuid import UUID, uuid4
+
+import anyio
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
+
+from app.access import current_account, require_access
+from app.config import Settings, settings
+from app.db import engine, now, session
+from app.media import InvalidMedia, Media, probe
+from app.models import Job, Upload, Workspace
+from app.storage import object_path
+
+router = APIRouter()
+Actor = Annotated[UUID, Depends(current_account)]
+Database = Annotated[Session, Depends(session)]
+
+
+def load_workspace(db: Session, workspace_id: UUID) -> Workspace:
+    workspace = db.get(Workspace, workspace_id)
+    if workspace is None:
+        raise HTTPException(404, "not_found")
+    return workspace
+
+
+def check_media(media: Media, max_seconds: int, allow_video: bool) -> None:
+    if media.kind == "video" and not allow_video:
+        raise HTTPException(403, "video_not_available_on_plan")
+    if media.seconds > max_seconds:
+        raise HTTPException(422, "duration_limit_exceeded")
+
+
+@router.get("/workspaces/personal")
+def personal_workspace(actor: Actor, db: Database):
+    workspace = db.scalar(select(Workspace).where(Workspace.owner_id == actor, Workspace.personal.is_(True)))
+    if workspace is None:
+        raise HTTPException(404, "not_found")
+    return {"id": workspace.id}
+
+
+@router.post(
+    "/workspaces/{workspace_id}/uploads",
+    status_code=202,
+    openapi_extra={"requestBody": {"required": True, "content": {
+        "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+    }}},
+)
+async def upload(workspace_id: UUID, request: Request, actor: Actor):
+    config = settings()
+
+    def authorize():
+        with Session(engine()) as db:
+            require_access(db, load_workspace(db, workspace_id), actor, "upload")
+
+    await run_in_threadpool(authorize)
+    async with request.app.state.upload_slots:
+        return await receive_upload(workspace_id, request, actor, config)
+
+
+async def receive_upload(
+    workspace_id: UUID, request: Request, actor: UUID, config: Settings,
+):
+    config.storage.mkdir(mode=0o700, parents=True, exist_ok=True)
+    incoming = config.storage / "incoming"
+    incoming.mkdir(mode=0o700, exist_ok=True)
+    temporary = None
+    size = 0
+    try:
+        try:
+            with anyio.fail_after(config.upload_seconds):
+                with NamedTemporaryFile(dir=incoming, delete=False) as output:
+                    temporary = Path(output.name)
+                    async for chunk in request.stream():
+                        size += len(chunk)
+                        if size > config.upload_max_bytes:
+                            raise HTTPException(413, "file_too_large")
+                        if chunk:
+                            await run_in_threadpool(output.write, chunk)
+        except (TimeoutError, ClientDisconnect) as error:
+            raise HTTPException(408, "upload_interrupted") from error
+        if size == 0:
+            raise HTTPException(422, "empty_file")
+        try:
+            media = await run_in_threadpool(probe, temporary, config)
+        except InvalidMedia as error:
+            raise HTTPException(415, "invalid_media") from error
+        return await run_in_threadpool(enqueue_upload, workspace_id, actor, temporary, size, media, config.storage)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def enqueue_upload(
+    workspace_id: UUID, actor: UUID, temporary: Path, size: int, media: Media, root: Path,
+):
+    upload_id = uuid4()
+    job_id = uuid4()
+    destination = object_path(root, upload_id)
+    with Session(engine()) as db, db.begin():
+        workspace = load_workspace(db, workspace_id)
+        plan = require_access(db, workspace, actor, "upload")
+        check_media(media, plan.max_duration_seconds, plan.video)
+        db.add(Upload(
+            id=upload_id, workspace_id=workspace.id, media_type=media.kind,
+            size_bytes=size, duration_seconds=media.seconds,
+        ))
+        db.flush()
+        db.add(Job(id=job_id, upload_id=upload_id, status="queued", created_at=now()))
+        db.flush()
+        destination.parent.mkdir(mode=0o700, exist_ok=True)
+        temporary.replace(destination)
+    return {"id": job_id, "status": "queued"}
