@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.auth import DB, SafeValidationRoute, digest
 from app.auth_guard import CurrentUserId
+from app.access import Action, Scope, active_pro, authorize, get_workspace
 from app.workspace_models import Workspace, WorkspaceInvite, WorkspaceMember
 
 router = APIRouter(prefix='/workspaces', tags=['workspaces'], route_class=SafeValidationRoute)
@@ -35,35 +36,8 @@ def require_pro(request: Request, db: DB, owner_id: int) -> None:
     # M3 must install a trusted server-side callable (db, owner_id) -> bool.
     # It must check current paid subscription and coordinate concurrent changes
     # in the same transaction. No client input or fallback grants Pro.
-    checker = getattr(request.app.state, 'has_active_pro', None)
-    if checker is None or checker(db, owner_id) is not True:
+    if not active_pro(request, db, owner_id):
         raise HTTPException(403, 'Active Pro required')
-
-
-def get_workspace(db: DB, workspace_id: int, *, lock: bool = False) -> Workspace:
-    stmt = select(Workspace).where(Workspace.id == workspace_id)
-    if lock:
-        stmt = stmt.with_for_update()
-    workspace = db.scalar(stmt)
-    if workspace is None:
-        raise HTTPException(404, 'Not found')
-    return workspace
-
-
-def workspace_role(db: DB, workspace: Workspace, actor_id: int) -> str:
-    if workspace.owner_id == actor_id:
-        return 'owner'
-    member = db.get(WorkspaceMember, (workspace.id, actor_id))
-    if member is None or member.role not in ('editor', 'viewer'):
-        raise HTTPException(404, 'Not found')
-    return member.role
-
-
-def owner_workspace(db: DB, workspace_id: int, actor_id: int) -> Workspace:
-    workspace = get_workspace(db, workspace_id, lock=True)
-    if workspace_role(db, workspace, actor_id) != 'owner':
-        raise HTTPException(403, 'Owner required')
-    return workspace
 
 
 def workspace_result(workspace: Workspace, role: str) -> dict:
@@ -82,16 +56,16 @@ def create_workspace(data: WorkspaceCreate, request: Request, db: DB, actor_id: 
 
 
 @router.get('/{workspace_id}')
-def read_workspace(workspace_id: int, db: DB, actor_id: CurrentUserId):
-    workspace = get_workspace(db, workspace_id)
-    return workspace_result(workspace, workspace_role(db, workspace, actor_id))
+def read_workspace(workspace_id: int, request: Request, db: DB, actor_id: CurrentUserId):
+    grant = authorize(request, db, actor_id, Scope(workspace_id=workspace_id), Action.READ_WORKSPACE)
+    return workspace_result(get_workspace(db, workspace_id), grant.role)
 
 
 @router.post('/{workspace_id}/invites', status_code=201)
 def create_invite(workspace_id: int, data: InviteCreate, request: Request,
                   response: Response, db: DB, actor_id: CurrentUserId):
-    workspace = owner_workspace(db, workspace_id, actor_id)
-    require_pro(request, db, workspace.owner_id)
+    authorize(request, db, actor_id, Scope(workspace_id=workspace_id), Action.INVITE)
+    workspace = get_workspace(db, workspace_id)
     token = secrets.token_urlsafe(32)
     invite = WorkspaceInvite(workspace_id=workspace.id, role=data.role,
                              token_hash=digest(token), status='active')
@@ -142,8 +116,8 @@ def accept_invite(data: InviteAccept, request: Request, db: DB, actor_id: Curren
 
 
 @router.delete('/{workspace_id}/invites/{invite_id}', status_code=204)
-def revoke_invite(workspace_id: int, invite_id: int, db: DB, actor_id: CurrentUserId):
-    owner_workspace(db, workspace_id, actor_id)
+def revoke_invite(workspace_id: int, invite_id: int, request: Request, db: DB, actor_id: CurrentUserId):
+    authorize(request, db, actor_id, Scope(workspace_id=workspace_id), Action.REVOKE_INVITE)
     invite = db.scalar(select(WorkspaceInvite).where(
         WorkspaceInvite.id == invite_id, WorkspaceInvite.workspace_id == workspace_id))
     if invite is None:
@@ -159,8 +133,8 @@ def revoke_invite(workspace_id: int, invite_id: int, db: DB, actor_id: CurrentUs
 
 
 @router.delete('/{workspace_id}/members/{user_id}', status_code=204)
-def remove_member(workspace_id: int, user_id: int, db: DB, actor_id: CurrentUserId):
-    owner_workspace(db, workspace_id, actor_id)
+def remove_member(workspace_id: int, user_id: int, request: Request, db: DB, actor_id: CurrentUserId):
+    authorize(request, db, actor_id, Scope(workspace_id=workspace_id), Action.REMOVE_MEMBER)
     member = db.get(WorkspaceMember, (workspace_id, user_id))
     if member is None:
         raise HTTPException(404, 'Not found')
