@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.billing.minutes import settle
 from app.config import settings
 from app.db import engine, now
 from app.models import Job, TranscriptVersion, Upload
@@ -25,14 +26,17 @@ class Attempt:
 def claim_next(lease_seconds: float) -> Attempt | None:
     with Session(engine()) as db, db.begin():
         current = now()
-        db.execute(
+        lost = db.scalars(
             update(Job)
             .where(Job.status == "processing", Job.lease_until <= current)
             .values(
                 status="error", attempt_id=None, lease_until=None,
                 error_code="worker_lost", finished_at=current,
             )
-        )
+            .returning(Job.id)
+        ).all()
+        for job_id in lost:
+            settle(db, job_id=job_id, success=False)
         row = db.execute(
             select(Job, Upload.duration_seconds)
             .join(Upload, Upload.id == Job.upload_id)
@@ -68,6 +72,7 @@ def finish(attempt: Attempt, *, segments: list[dict] | None = None, error_code: 
         job.finished_at = current
         job.attempt_id = None
         job.lease_until = None
+        settle(db, job_id=job.id, success=segments is not None)
     return True
 
 

@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
 from app.access import current_account, require_access
+from app.billing.minutes import reserve
 from app.config import Settings, settings
 from app.db import engine, now, session
 from app.media import InvalidMedia, Media, probe
@@ -119,6 +120,8 @@ def enqueue_upload(
         db.flush()
         db.add(Job(id=job_id, upload_id=upload_id, status="queued", created_at=now()))
         db.flush()
+        reserve(db, owner_id=workspace.owner_id, job_id=job_id, seconds=media.seconds,
+                monthly_limit=plan.monthly_minutes, moment=now())
         destination.parent.mkdir(mode=0o700, exist_ok=True)
         temporary.replace(destination)
     return {"id": job_id, "status": "queued"}

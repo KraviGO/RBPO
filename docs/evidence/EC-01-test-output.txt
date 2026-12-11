@@ -1,0 +1,10 @@
+# Целевой прогон EC-01: Python 3.12.3, PostgreSQL 16.15, фикстура tests/conftest.py, миграции alembic до head (0004)
+# Команда: TRANSCRIBO_TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:55432/postgres python -m pytest tests/test_ec01_access.py -s -q
+AC-06.1: own=200; other owner=200; distinct text verified
+AC-06.2 / related: GET /transcripts/<foreign-id> -> 404; no protected content
+AC-06.2 / related: GET /transcripts/<foreign-id>/versions -> 404; no protected content
+AC-06.2 / related: GET /transcripts/<foreign-id>/export/txt -> 404; no protected content
+AC-06.2 / related: GET /jobs/<foreign-id> -> 404; no protected content
+ID spoof=404; foreign PATCH=404; owner read=200; DB unchanged
+.
+1 passed in 0.34s
