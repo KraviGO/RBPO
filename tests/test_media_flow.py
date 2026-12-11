@@ -130,7 +130,7 @@ def test_another_account_cannot_read_or_change_a_job_or_transcript(client):
     assert client.get(f"/jobs/{job}").status_code == 401
     assert client.get(f"/jobs/{job}", headers=owner).status_code == 200
     assert client.get(f"/transcripts/{job}", headers=owner).status_code == 200
-    for route in [f"/jobs/{job}", f"/transcripts/{job}", f"/transcripts/{job}/versions"]:
+    for route in [f"/jobs/{job}", f"/transcripts/{job}", f"/transcripts/{job}/versions", f"/transcripts/{job}/export/txt"]:
         assert client.get(route, headers=outsider).status_code == 404
     assert client.patch(f"/transcripts/{job}", json={"expected_version": 1, "texts": ["Новый текст"]},
                         headers=outsider).status_code == 404
@@ -211,9 +211,11 @@ def test_transcript_edit_preserves_history_and_rejects_stale_version(client):
     history = client.get(f"{url}/versions", headers=user).json()
     assert [item["text"] for item in history] == ["Учебная расшифровка", "Исправленный текст"]
     assert history[0]["segments"][0]["end"] == history[1]["segments"][0]["end"]
+    assert client.get(f"{url}/export/txt", headers=user).text == "Исправленный текст\n"
+    assert client.get(f"{url}/export/srt", headers=user).status_code == 403
 
 
-def test_pro_workspace_viewer_cannot_edit(client):
+def test_pro_workspace_viewer_can_export_srt_but_cannot_edit(client):
     owner = auth("pro@example.test", pro=True)
     viewer = auth("viewer@example.test")
     with Session(engine()) as db, db.begin():
@@ -230,3 +232,10 @@ def test_pro_workspace_viewer_cannot_edit(client):
     assert client.get(url, headers=viewer).status_code == 200
     assert client.get(f"{url}/versions", headers=viewer).status_code == 403
     assert client.patch(url, headers=viewer, json={"expected_version": 1, "texts": ["Правка"]}).status_code == 403
+    srt = client.get(f"{url}/export/srt", headers=viewer)
+    assert srt.status_code == 200
+    assert srt.text == "1\n00:00:00,000 --> 00:00:00,300\nУчебная расшифровка\n"
+    with Session(engine()) as db, db.begin():
+        db.execute(update(Account).where(Account.id == owner_id).values(pro_until=now() - timedelta(seconds=1)))
+    assert client.get(f"{url}/export/srt", headers=viewer).status_code == 403
+    assert client.get(f"{url}/export/txt", headers=viewer).status_code == 200

@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 import anyio
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -204,3 +204,35 @@ def edit_transcript(job_id: UUID, edit: EditTranscript, actor: Actor, db: Databa
         db.add(version)
         result = version_data(version)
     return result
+
+
+def srt_time(seconds: float) -> str:
+    minutes, remainder = divmod(round(seconds * 1000), 60_000)
+    hours, minutes = divmod(minutes, 60)
+    seconds, milliseconds = divmod(remainder, 1000)
+    return f"{hours:02}:{minutes:02}:{seconds:02},{milliseconds:03}"
+
+
+@router.get("/transcripts/{job_id}/export/{format}")
+def export_transcript(job_id: UUID, format: str, actor: Actor, db: Database):
+    job, workspace = job_in_workspace(db, job_id)
+    plan = require_access(db, workspace, actor, "read")
+    version = latest_version(db, job)
+    if format == "txt":
+        content = "\n".join(segment["text"] for segment in version.segments)
+    elif format == "srt":
+        if not plan.srt:
+            raise HTTPException(403, "format_not_available_on_plan")
+        blocks = []
+        for index, segment in enumerate(version.segments, 1):
+            start = srt_time(segment["start"])
+            end = srt_time(segment["end"])
+            text = " ".join(segment["text"].split())
+            blocks.append(f"{index}\n{start} --> {end}\n{text}")
+        content = "\n\n".join(blocks)
+    else:
+        raise HTTPException(404, "format_not_found")
+    return Response(
+        content + "\n", media_type="text/plain",
+        headers={"Content-Disposition": f'attachment; filename="transcript.{format}"'},
+    )
