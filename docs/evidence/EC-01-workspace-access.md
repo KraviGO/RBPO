@@ -51,7 +51,7 @@ def read_transcript(job_id: UUID, actor: Actor, db: Database):
 
 ## 7. Результаты
 
-Целевой прогон: Python 3.12.3, PostgreSQL 16.15, FastAPI TestClient, полный checkout ветки интеграции этапа 3 (main + feat/support-m1 + docs/evidence-ec01-m1 + docs/access-update-m1). Использована PostgreSQL-фикстура проекта [tests/conftest.py](../../tests/conftest.py): отдельная временная схема, миграции Alembic до head (0003). Фактический вывод: [EC-01-test-output.txt](EC-01-test-output.txt), `1 passed`. В том же прогоне полный набор тестов: 76 passed.
+Целевой прогон: Python 3.12.3, PostgreSQL 16.15, FastAPI TestClient, полный checkout ветки интеграции этапа 3 (main + feat/support-m1 + docs/evidence-ec01-m1 + docs/access-update-m1). Использована PostgreSQL-фикстура проекта [tests/conftest.py](../../tests/conftest.py): отдельная временная схема, миграции Alembic до head (0004). Фактический вывод: [EC-01-test-output.txt](EC-01-test-output.txt), `1 passed`. В том же прогоне полный набор тестов: 76 passed.
 
 Ранее тест был предварительно выполнен на воспроизведённом SQLite-стенде (Python 3.13.5); тот результат заменён целевым.
 

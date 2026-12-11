@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
+from app.billing.config import billing_settings
 from app.config import settings
 from app.db import engine
 from app.main import create_app
@@ -47,3 +48,13 @@ def database(monkeypatch, tmp_path):
 def client(database):
     with TestClient(create_app()) as client:
         yield client
+
+
+@pytest.fixture
+def payment_secret(monkeypatch):
+    from billing_support import SECRET
+
+    monkeypatch.setenv("TRANSCRIBO_PAYMENT_WEBHOOK_SECRET", SECRET)
+    billing_settings.cache_clear()
+    yield SECRET
+    billing_settings.cache_clear()
