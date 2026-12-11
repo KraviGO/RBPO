@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -52,9 +52,28 @@ def get_order(order_id: UUID, actor: Actor, db: Database):
     return order_view(owned_order(db, order_id, actor))
 
 
-@router.get("/return")
-def payment_return(order_id: UUID, actor: Actor, db: Database):
-    return order_view(owned_order(db, order_id, actor))
+RETURN_PAGE = """<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>TranscribAI — возврат после оплаты</title></head>
+<body>
+<h1>Возврат от платёжного провайдера</h1>
+<p>Тариф меняется только после подтверждённого уведомления провайдера, а не по переходу на эту страницу.</p>
+<p>Проверьте состояние заказа и тарифа в приложении после входа: <code>GET /billing/orders/{id}</code>, <code>GET /billing/me</code>.</p>
+</body></html>"""
+
+RETURN_HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+@router.get("/return", response_class=HTMLResponse)
+def payment_return():
+    # Браузер приходит сюда редиректом от провайдера без токена (TEAM_PLAN 4.7).
+    # Страница публичная, поэтому одинакова для любого запроса: параметры (order_id, status)
+    # не читаются и не отражаются, данные заказа не показываются, состояние не меняется (T-14).
+    return HTMLResponse(RETURN_PAGE, headers=RETURN_HEADERS)
 
 
 @router.get("/me")

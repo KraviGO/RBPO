@@ -154,9 +154,39 @@ def test_renewal_extends_from_current_end(client):
 def test_return_page_does_not_activate_subscription(client):
     account_id, user = signed_in(client, "payer@example.com")
     order = place_order(client, user)
-    response = client.get("/billing/return", params={"order_id": order["order_id"], "status": "succeeded"}, headers=user)
-    assert (response.status_code, response.json()["status"]) == (200, "created")
+    for headers in (user, {}):
+        response = client.get("/billing/return", params={"order_id": order["order_id"], "status": "succeeded"}, headers=headers)
+        assert response.status_code == 200
     assert state(account_id) == (None, ["created"], 0)
+    assert client.get(f"/billing/orders/{order['order_id']}", headers=user).json()["status"] == "created"
+
+
+def test_return_page_opens_without_token_after_provider_redirect(client):
+    response = client.get("/billing/return", params={"order_id": str(uuid4())})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert "default-src 'none'" in response.headers["content-security-policy"]
+    # A stale or foreign token on the browser side must not break the public page.
+    assert client.get("/billing/return", headers={"Authorization": "Bearer invalid"}).status_code == 200
+
+
+def test_return_page_reveals_nothing_about_orders(client):
+    _, user = signed_in(client, "payer@example.com")
+    order = place_order(client, user)
+    probe = "<script>alert(1)</script>"
+    pages = {
+        client.get("/billing/return", params={"order_id": order["order_id"], "status": "succeeded"}).text,
+        client.get("/billing/return", params={"order_id": str(uuid4())}).text,
+        client.get("/billing/return", params={"order_id": "not-a-uuid", "status": probe}).text,
+        client.get("/billing/return").text,
+    }
+    # Same page for an existing, unknown or malformed order: no existence oracle, no reflection.
+    assert len(pages) == 1
+    page = pages.pop()
+    for leaked in (order["order_id"], "29900", "299.00", "payer@example.com", "created", probe):
+        assert leaked not in page
 
 
 def test_order_price_is_set_by_server(client):
@@ -172,7 +202,7 @@ def test_orders_are_private_and_require_login(client):
     _, other = signed_in(client, "other@example.com")
     order = place_order(client, user)
     assert client.get(f"/billing/orders/{order['order_id']}", headers=other).status_code == 404
-    assert client.get("/billing/return", params={"order_id": order["order_id"]}, headers=other).status_code == 404
+    assert client.get(f"/billing/orders/{order['order_id']}").status_code == 401
     assert client.post("/billing/orders", json={"plan": "pro"}).status_code == 401
 
 
