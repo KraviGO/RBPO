@@ -1,0 +1,93 @@
+x-api-image: &api-image
+  image: transcribai-api:local
+  build:
+    context: .
+
+x-database-env: &database-env
+  TRANSCRIBO_DATABASE_URL: postgresql+psycopg://transcribai@db:5432/transcribai
+  PGPASSWORD: "${TRANSCRIBO_DB_PASSWORD:?Set TRANSCRIBO_DB_PASSWORD in .env}"
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: transcribai
+      POSTGRES_DB: transcribai
+      POSTGRES_PASSWORD: "${TRANSCRIBO_DB_PASSWORD:?Set TRANSCRIBO_DB_PASSWORD in .env}"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "transcribai", "-d", "transcribai"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *api-image
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *database-env
+      TRANSCRIBO_SUPPORT_EMAIL: "${TRANSCRIBO_SUPPORT_EMAIL:-}"
+      TRANSCRIBO_SUPPORT_PASSWORD: "${TRANSCRIBO_SUPPORT_PASSWORD:-}"
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        python -m alembic upgrade head
+        if [ -n "$${TRANSCRIBO_SUPPORT_EMAIL}" ] || [ -n "$${TRANSCRIBO_SUPPORT_PASSWORD}" ]; then
+          python -m app.seed support
+        fi
+
+  api:
+    <<: *api-image
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *database-env
+      TRANSCRIBO_PAYMENT_WEBHOOK_SECRET: "${TRANSCRIBO_PAYMENT_WEBHOOK_SECRET:?Set TRANSCRIBO_PAYMENT_WEBHOOK_SECRET in .env}"
+      TRANSCRIBO_PAYMENT_PROVIDER_URL: "http://127.0.0.1:${TRANSCRIBO_PAYMENT_PORT:-8081}"
+      TRANSCRIBO_PAYMENT_RETURN_URL: "http://127.0.0.1:${TRANSCRIBO_API_PORT:-8000}/billing/return"
+    ports:
+      - "127.0.0.1:${TRANSCRIBO_API_PORT:-8000}:8000"
+    volumes:
+      - media-data:/var/lib/transcribai
+
+  worker:
+    image: transcribai-worker:local
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *database-env
+      TRANSCRIBO_RECOGNIZER: "${TRANSCRIBO_RECOGNIZER:-whisper}"
+    volumes:
+      - media-data:/var/lib/transcribai
+
+  payment:
+    <<: *api-image
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      TRANSCRIBO_PAYMENT_WEBHOOK_SECRET: "${TRANSCRIBO_PAYMENT_WEBHOOK_SECRET:?Set TRANSCRIBO_PAYMENT_WEBHOOK_SECRET in .env}"
+      TRANSCRIBO_PAYMENT_WEBHOOK_URL: http://api:8000/billing/webhook
+      TRANSCRIBO_PAYMENT_RETURN_ORIGIN: "http://127.0.0.1:${TRANSCRIBO_API_PORT:-8000}"
+    command: ["python", "-m", "uvicorn", "payment_stub.main:app", "--host", "0.0.0.0", "--port", "8081"]
+    ports:
+      - "127.0.0.1:${TRANSCRIBO_PAYMENT_PORT:-8081}:8081"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8081/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 6
+
+volumes:
+  postgres-data:
+  media-data:
