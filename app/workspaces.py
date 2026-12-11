@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
-from app.access import has_active_pro, token_digest, workspace_role
+from app.access import Action, has_active_pro, require_access, token_digest, workspace_role
 from app.auth import DB, SafeValidationRoute
 from app.auth_guard import CurrentUserId
 from app.models import Membership, Workspace, WorkspaceInvite
@@ -42,16 +42,9 @@ def get_workspace(db: DB, workspace_id: UUID, *, lock: bool = False) -> Workspac
     stmt = select(Workspace).where(Workspace.id == workspace_id, Workspace.personal.is_(False))
     if lock:
         stmt = stmt.with_for_update()
-    workspace = db.scalar(stmt)
+    workspace = db.scalar(stmt.execution_options(populate_existing=True))
     if workspace is None:
         raise HTTPException(404, 'Not found')
-    return workspace
-
-
-def owner_workspace(db: DB, workspace_id: UUID, actor_id: UUID) -> Workspace:
-    workspace = get_workspace(db, workspace_id, lock=True)
-    if workspace_role(db, workspace, actor_id) != 'owner':
-        raise HTTPException(403, 'Owner required')
     return workspace
 
 
@@ -72,15 +65,16 @@ def create_workspace(data: WorkspaceCreate, db: DB, actor_id: CurrentUserId):
 
 @router.get('/{workspace_id}')
 def read_workspace(workspace_id: UUID, db: DB, actor_id: CurrentUserId):
-    workspace = get_workspace(db, workspace_id)
+    workspace = get_workspace(db, workspace_id, lock=True)
+    require_access(db, workspace, actor_id, Action.READ_WORKSPACE)
     return workspace_result(workspace, workspace_role(db, workspace, actor_id))
 
 
 @router.post('/{workspace_id}/invites', status_code=201)
 def create_invite(workspace_id: UUID, data: InviteCreate,
                   response: Response, db: DB, actor_id: CurrentUserId):
-    workspace = owner_workspace(db, workspace_id, actor_id)
-    require_pro(db, workspace.owner_id)
+    workspace = get_workspace(db, workspace_id, lock=True)
+    require_access(db, workspace, actor_id, Action.INVITE)
     token = secrets.token_urlsafe(32)
     invite = WorkspaceInvite(workspace_id=workspace.id, role=data.role,
                              token_hash=token_digest(token), status='active')
@@ -132,7 +126,8 @@ def accept_invite(data: InviteAccept, db: DB, actor_id: CurrentUserId):
 
 @router.delete('/{workspace_id}/invites/{invite_id}', status_code=204)
 def revoke_invite(workspace_id: UUID, invite_id: UUID, db: DB, actor_id: CurrentUserId):
-    owner_workspace(db, workspace_id, actor_id)
+    workspace = get_workspace(db, workspace_id, lock=True)
+    require_access(db, workspace, actor_id, Action.REVOKE_INVITE)
     invite = db.scalar(select(WorkspaceInvite).where(
         WorkspaceInvite.id == invite_id, WorkspaceInvite.workspace_id == workspace_id))
     if invite is None:
@@ -149,7 +144,8 @@ def revoke_invite(workspace_id: UUID, invite_id: UUID, db: DB, actor_id: Current
 
 @router.delete('/{workspace_id}/members/{user_id}', status_code=204)
 def remove_member(workspace_id: UUID, user_id: UUID, db: DB, actor_id: CurrentUserId):
-    owner_workspace(db, workspace_id, actor_id)
+    workspace = get_workspace(db, workspace_id, lock=True)
+    require_access(db, workspace, actor_id, Action.REMOVE_MEMBER)
     member = db.get(Membership, (workspace_id, user_id))
     if member is None:
         raise HTTPException(404, 'Not found')
