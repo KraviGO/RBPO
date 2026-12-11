@@ -1,6 +1,7 @@
 import argparse
 from dataclasses import dataclass
 from datetime import timedelta
+import logging
 import time
 from uuid import UUID, uuid4
 
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.billing.minutes import settle
 from app.config import settings
 from app.db import engine, now
+from app.logging_setup import configure_logging, log_event
 from app.models import Job, TranscriptVersion, Upload
 from app.storage import object_path
 from worker.recognition import RecognitionError, recognize
@@ -95,18 +97,23 @@ def run_once() -> bool:
 
 
 def main() -> None:
+    configure_logging()
     parser = argparse.ArgumentParser(description="Process the TranscribAI media queue.")
     parser.add_argument("--once", action="store_true", help="Process at most one job.")
     args = parser.parse_args()
-    if args.once:
-        run_once()
-        return
     try:
+        if args.once:
+            run_once()
+            return
         while True:
             if not run_once():
                 time.sleep(settings().worker_poll_seconds)
     except KeyboardInterrupt:
         return
+    except Exception as error:
+        log_event(logging.getLogger("worker.main"), "worker.fatal", logging.ERROR,
+                  exc_type=type(error).__name__)
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

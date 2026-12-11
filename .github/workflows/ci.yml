@@ -14,7 +14,7 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_PASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD }}
         ports:
           - 5432/tcp
         options: >-
@@ -57,6 +57,7 @@ jobs:
 
       - name: Run PostgreSQL integration tests
         env:
+          PGPASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD }}
           TRANSCRIBO_TEST_DATABASE_URL: "postgresql+psycopg://postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres"
         run: python -m pytest -q --junitxml=reports/junit.xml
 

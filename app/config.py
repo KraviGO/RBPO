@@ -7,9 +7,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="TRANSCRIBO_")
+    model_config = SettingsConfigDict(env_prefix="TRANSCRIBO_", hide_input_in_errors=True)
 
-    database_url: str = "postgresql+psycopg:///transcribai"
+    database_url: str = Field(default="postgresql+psycopg:///transcribai", repr=False)
     storage: Path = Path("storage")
     upload_max_bytes: int = Field(default=64 * 1024 * 1024, gt=0)
     upload_seconds: float = Field(default=120, gt=0)

@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class BillingSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="TRANSCRIBO_")
+    model_config = SettingsConfigDict(env_prefix="TRANSCRIBO_", hide_input_in_errors=True)
 
     payment_webhook_secret: SecretStr | None = Field(default=None, repr=False)
     payment_provider_url: str = "http://127.0.0.1:8081"

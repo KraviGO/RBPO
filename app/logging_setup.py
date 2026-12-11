@@ -32,10 +32,11 @@ def log_event(logger: logging.Logger, event: str, level: int = logging.INFO, **f
 
 def configure_logging(level: int = logging.INFO) -> None:
     root = logging.getLogger()
-    if not any(isinstance(handler.formatter, AllowlistJsonFormatter) for handler in root.handlers):
-        handler = logging.StreamHandler()
+    if not root.handlers:
+        root.addHandler(logging.StreamHandler())
+    # Every existing output handler must use the same safe formatter.
+    for handler in root.handlers:
         handler.setFormatter(AllowlistJsonFormatter())
-        root.addHandler(handler)
     root.setLevel(level)
     logging.getLogger("uvicorn.access").disabled = True
     for name in ("uvicorn", "uvicorn.error"):
