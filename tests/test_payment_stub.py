@@ -36,7 +36,9 @@ FORM = {
 
 def test_pay_sends_signed_notification(stub):
     client, sent = stub
+    before = int(time.time())
     response = client.post("/checkout/pay", data={**FORM, "outcome": "succeeded"}, follow_redirects=False)
+    after = time.time()
     assert response.status_code == 303
     assert response.headers["location"] == FORM["return_url"]
     url, body, headers = sent[0]
@@ -44,7 +46,7 @@ def test_pay_sends_signed_notification(stub):
     timestamp = headers["X-Payment-Timestamp"]
     expected = hmac.new(SECRET.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
     assert hmac.compare_digest(expected, headers["X-Payment-Signature"])
-    assert abs(int(timestamp) - time.time()) < 5
+    assert before <= int(timestamp) <= after
     assert b'"status":"succeeded"' in body
 
 
