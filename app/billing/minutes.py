@@ -68,3 +68,54 @@ def balance(db: Session, owner_id: UUID, moment: datetime) -> tuple[int, int]:
         select(MinuteAccount).where(MinuteAccount.owner_id == owner_id, MinuteAccount.period == period_of(moment))
     )
     return (account.reserved, account.spent) if account else (0, 0)
+
+
+def reserve_retry(db: Session, job, upload, workspace) -> bool:
+    """Reserve minutes again when support retries a job lost by the worker (SR-08, SR-10, D-03).
+
+    Runs inside the caller's transaction and never commits. The reservation row is keyed
+    by job_id, so a retry reopens the reservation the worker returned instead of adding
+    a second one. Returns False when the current plan or monthly limit does not allow it.
+    """
+    from app.access import workspace_plan
+    from app.db import now
+
+    plan = workspace_plan(db, workspace)
+    if upload.media_type == "video" and not plan.video:
+        return False
+    if upload.duration_seconds > plan.max_duration_seconds:
+        return False
+    previous = db.scalar(
+        select(MinuteReservation).where(MinuteReservation.job_id == job.id).with_for_update()
+    )
+    if previous is not None and previous.state != "returned":
+        return False
+    need = minutes_for(upload.duration_seconds)
+    period = period_of(now())
+    db.execute(
+        insert(MinuteAccount)
+        .values(owner_id=workspace.owner_id, period=period, reserved=0, spent=0)
+        .on_conflict_do_nothing(constraint="uq_minute_account_period")
+    )
+    reserved = db.execute(
+        update(MinuteAccount)
+        .where(
+            MinuteAccount.owner_id == workspace.owner_id,
+            MinuteAccount.period == period,
+            MinuteAccount.spent + MinuteAccount.reserved + need <= plan.monthly_minutes,
+        )
+        .values(reserved=MinuteAccount.reserved + need)
+        .returning(MinuteAccount.id)
+    ).first()
+    if reserved is None:
+        return False
+    if previous is None:
+        db.add(MinuteReservation(job_id=job.id, owner_id=workspace.owner_id, period=period,
+                                 minutes=need, state="open"))
+    else:
+        previous.owner_id = workspace.owner_id
+        previous.period = period
+        previous.minutes = need
+        previous.state = "open"
+    db.flush()
+    return True

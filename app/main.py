@@ -8,6 +8,7 @@ from app.auth import router as auth_router
 from app.auth_guard import require_authentication
 from app.billing.router import router as billing_router
 from app.config import settings
+from app.billing.minutes import reserve_retry
 from app.support import router as support_router
 from app.errors import install_error_handling
 from app.logging_setup import configure_logging
@@ -33,6 +34,7 @@ def create_app() -> FastAPI:
     app.include_router(media_router)
     app.include_router(workspace_router)
     app.include_router(support_router)
+    app.state.reserve_retry_minutes = reserve_retry
     app.include_router(billing_router)
     return app
 
