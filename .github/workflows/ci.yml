@@ -39,7 +39,7 @@ jobs:
         run: |
           docker build --tag transcribai-api:ci .
           docker build --tag transcribai-worker:ci --file worker/Dockerfile .
-          docker image inspect --format '{{.Id}} {{join .RepoTags ", "}}' \
+          docker image inspect --format '{{.Id}} {{json .RepoTags}}' \
             transcribai-api:ci transcribai-worker:ci > reports/images.txt
 
       - uses: actions/setup-python@v6
