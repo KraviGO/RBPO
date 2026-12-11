@@ -7,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.auth import router as auth_router
 from app.auth_guard import require_authentication
+from app.workspaces import router as workspaces_router
 
 
 def create_app(database_url: str | None = None) -> FastAPI:
@@ -30,4 +31,5 @@ def create_app(database_url: str | None = None) -> FastAPI:
     )
     app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
     app.include_router(auth_router)
+    app.include_router(workspaces_router)
     return app
