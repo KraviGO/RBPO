@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     upload_max_bytes: int = Field(default=64 * 1024 * 1024, gt=0)
     upload_seconds: float = Field(default=120, gt=0)
     upload_concurrency: int = Field(default=4, gt=0)
+    # Body limits for non-upload routes; uploads stream with upload_max_bytes (app/request_limits.py).
+    request_max_bytes: int = Field(default=64 * 1024, gt=0)
+    transcript_edit_max_bytes: int = Field(default=4 * 1024 * 1024, gt=0)
     probe_seconds: float = Field(default=10, gt=0)
     decode_seconds: float = Field(default=180, gt=0)
     recognition_seconds: float = Field(default=1800, gt=0)
