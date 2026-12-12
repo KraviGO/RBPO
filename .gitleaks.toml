@@ -1,0 +1,14 @@
+title = "TranscribAI secret detection"
+
+[extend]
+useDefault = true
+
+# Detect literal assignments of project-specific credentials. Environment
+# references and empty values are not matched by this rule.
+[[rules]]
+id = "transcribai-credential-assignment"
+description = "Possible literal TranscribAI credential"
+regex = '''(?i)\b(?:TRANSCRIBO_(?:DB_PASSWORD|SUPPORT_PASSWORD|PAYMENT_WEBHOOK_SECRET)|CI_POSTGRES_PASSWORD|POSTGRES_PASSWORD|PGPASSWORD)\b["']?\s*[:=]\s*["']?([^\s"'${}<>`#,;]{8,})'''
+secretGroup = 1
+keywords = ["transcribo_", "ci_postgres_password", "postgres_password", "pgpassword"]
+tags = ["transcribai", "credential"]
