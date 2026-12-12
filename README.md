@@ -58,7 +58,9 @@ TranscribAI это веб-сервис для транскрибации ауд�
 - [Требования безопасности](docs/security-requirements.md)
 - [Модель угроз](docs/threat-model.md)
 - [Проектные решения](docs/design-decisions.md)
+- [Свидетельство EC-01 — доступ к пространству](docs/evidence/EC-01-workspace-access.md)
 - [Свидетельство EC-02 — проверка загрузки медиа](docs/evidence/EC-02-upload-validation.md)
+- [Свидетельство EC-03 — платёжное уведомление](docs/evidence/EC-03-payment-notification.md)
 - [Реестр находок](docs/findings-register.md)
 - [Цепочка AVC-02 — анализ зависимостей и образов](docs/evidence/AVC-02-supply-chain.md)
 - Документация защищённого выпуска — на этапе подготовки выпуска
