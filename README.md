@@ -63,6 +63,7 @@ TranscribAI это веб-сервис для транскрибации ауд�
 - [Свидетельство EC-03 — платёжное уведомление](docs/evidence/EC-03-payment-notification.md)
 - [Реестр находок](docs/findings-register.md)
 - [Цепочка AVC-02 — анализ зависимостей и образов](docs/evidence/AVC-02-supply-chain.md)
+- [Цепочка AVC-03 — динамическая проверка (DAST)](docs/evidence/AVC-03-dast.md) и [её область](dast/scope.md)
 - Документация защищённого выпуска — на этапе подготовки выпуска
 
 ## Планируемая структура репозитория
