@@ -20,7 +20,7 @@ from client import Api, notification, read_env_file, signed_headers
 LEAK_PATTERNS = ("Traceback", 'File "', "sqlalchemy", "psycopg", "site-packages", "/app/", "uvicorn")
 CLOSED_ROUTES = ("/auth/me", "/billing/me", "/workspaces/personal", f"/jobs/{uuid.uuid4()}",
                  f"/transcripts/{uuid.uuid4()}", f"/billing/orders/{uuid.uuid4()}", "/support/jobs")
-# Not in the SR-05 list of open routes; reported as observations, the team decides (F-07).
+# Not in the SR-05 list of open routes; reported as observations, the team decides (F-10).
 UNLISTED_PUBLIC = ("/openapi.json", "/docs", "/redoc", "/no-such-route")
 
 
@@ -183,7 +183,7 @@ class Checks:
             (f"200 kB login body -> {login.status}", login.status == 413),
         ]
         self.record("MC-06", "Public routes refuse oversized bodies before reading them", "SR-02, SR-09, T-12",
-                    "413 before signature or schema checks; before the F-05 fix the body is read in full (401/422)",
+                    "413 before signature or schema checks; before the F-08 fix the body is read in full (401/422)",
                     observations)
 
     def error_responses(self):
@@ -224,7 +224,7 @@ class Checks:
                 headers.get("x-content-type-options") == "nosniff" and "no-store" in headers.get("cache-control", "")
                 and headers.get("x-frame-options") == "DENY"))
         self.record("MC-08", "API responses forbid MIME sniffing, framing and caching", "SR-11",
-                    "nosniff, no-store and DENY on public, rejected and private responses (F-06)", observations)
+                    "nosniff, no-store and DENY on public, rejected and private responses (F-09)", observations)
 
     def logs(self, text: str) -> str:
         observations = []

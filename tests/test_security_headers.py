@@ -1,4 +1,4 @@
-"""F-06: API responses forbid MIME sniffing, framing and caching (DAST review, S12)."""
+"""F-09: API responses forbid MIME sniffing, framing and caching (DAST review, S12)."""
 from fastapi.testclient import TestClient
 
 from app.main import create_app
