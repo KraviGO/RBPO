@@ -12,6 +12,7 @@ from app.billing.minutes import reserve_retry
 from app.support import router as support_router
 from app.errors import install_error_handling
 from app.logging_setup import configure_logging
+from app.request_limits import BodySizeLimit
 from app.workspaces import router as workspace_router
 
 
@@ -24,6 +25,8 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     configure_logging()
     app = FastAPI(title="TranscribAI", dependencies=[Depends(require_authentication)], lifespan=lifespan)
+    # Added before the error middleware so 413 responses still get request ID, headers and a log entry.
+    app.add_middleware(BodySizeLimit)
     install_error_handling(app)
 
     @app.get("/health")

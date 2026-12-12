@@ -14,6 +14,8 @@ class BillingSettings(BaseSettings):
     pro_currency: str = Field(default="RUB", min_length=3, max_length=3)
     pro_period_days: int = Field(default=30, gt=0)
     payment_signature_tolerance_seconds: int = Field(default=300, gt=0)
+    # A provider notification is a few hundred bytes; larger bodies are rejected unread.
+    payment_webhook_max_bytes: int = Field(default=16 * 1024, gt=0)
 
     def webhook_secret(self) -> bytes | None:
         if self.payment_webhook_secret is None:
