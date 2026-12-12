@@ -1,0 +1,96 @@
+# Local, versioned baseline. Matches are review candidates, not proven defects.
+rules:
+  - id: python-dynamic-code-execution
+    languages: [python]
+    severity: ERROR
+    message: Review dynamic code execution and the origin of its input.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+    metadata:
+      cwe: CWE-95
+  - id: python-shell-execution
+    languages: [python]
+    severity: ERROR
+    message: Review shell execution for injection; prefer an argument list without a shell.
+    pattern-either:
+      - pattern: subprocess.$FUNC(..., shell=True, ...)
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+    metadata:
+      cwe: CWE-78
+  - id: python-unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Review deserialization of potentially untrusted data.
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+      - pattern: yaml.unsafe_load(...)
+      - pattern: yaml.load(..., Loader=yaml.Loader, ...)
+      - pattern: yaml.load(..., Loader=yaml.UnsafeLoader, ...)
+    metadata:
+      cwe: CWE-502
+  - id: python-weak-hash
+    languages: [python]
+    severity: WARNING
+    message: Review MD5 or SHA1 use; not suitable for security-sensitive hashing.
+    pattern-either:
+      - pattern: hashlib.md5(...)
+      - pattern: hashlib.sha1(...)
+    metadata:
+      cwe: CWE-327
+  - id: python-insecure-random
+    languages: [python]
+    severity: WARNING
+    message: Review pseudorandom generation; use secrets for authentication tokens and credentials.
+    pattern-either:
+      - pattern: random.random(...)
+      - pattern: random.randint(...)
+      - pattern: random.randrange(...)
+      - pattern: random.choice(...)
+      - pattern: random.choices(...)
+      - pattern: random.getrandbits(...)
+    metadata:
+      cwe: CWE-338
+  - id: python-tls-verification-disabled
+    languages: [python]
+    severity: ERROR
+    message: TLS certificate verification is disabled; review the connection trust boundary.
+    pattern-either:
+      - pattern: requests.$FUNC(..., verify=False, ...)
+      - pattern: httpx.$FUNC(..., verify=False, ...)
+      - pattern: ssl._create_unverified_context(...)
+    metadata:
+      cwe: CWE-295
+  - id: python-sql-dynamic-query
+    languages: [python]
+    severity: WARNING
+    message: Review dynamically formatted SQL; use bound parameters for untrusted values.
+    pattern-either:
+      - pattern: sqlalchemy.text(f"...")
+      - pattern: $DB.execute(f"...", ...)
+      - pattern: $DB.execute($SQL.format(...), ...)
+      - pattern: $DB.execute($SQL % $ARGS, ...)
+    metadata:
+      cwe: CWE-89
+  - id: python-debug-enabled
+    languages: [python]
+    severity: WARNING
+    message: Debug mode can expose internal details; review deployment configuration.
+    pattern-either:
+      - pattern: fastapi.FastAPI(..., debug=True, ...)
+      - pattern: starlette.applications.Starlette(..., debug=True, ...)
+    metadata:
+      cwe: CWE-489
+  - id: python-direct-secret-output
+    languages: [python]
+    severity: WARNING
+    message: Review direct output of a variable named like a credential or token.
+    patterns:
+      - pattern: print(..., $VALUE, ...)
+      - metavariable-regex:
+          metavariable: $VALUE
+          regex: '(?i)^(password|secret|token|access_token|api_key|database_url)$'
+    metadata:
+      cwe: CWE-532
