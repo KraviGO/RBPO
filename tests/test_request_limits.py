@@ -1,4 +1,4 @@
-"""F-05: request bodies are bounded before handlers read them (found during DAST review, S12)."""
+"""F-08: request bodies are bounded before handlers read them (found during DAST review, S12)."""
 import json
 
 from sqlalchemy import func, select

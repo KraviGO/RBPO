@@ -1,0 +1,63 @@
+name: DAST
+
+# Separate from ci.yml: the scan takes 30-60 minutes and needs the whole Compose stand.
+on:
+  workflow_dispatch:
+    inputs:
+      zap_image:
+        description: ZAP image; pin a digest for the release candidate
+        required: false
+        default: ghcr.io/zaproxy/zaproxy:stable
+  pull_request:
+    paths:
+      - "app/**"
+      - "worker/**"
+      - "payment_stub/**"
+      - "migrations/**"
+      - "Dockerfile"
+      - "compose.yaml"
+      - "pyproject.toml"
+      - "dast/**"
+      - "scripts/dast/**"
+      - ".github/workflows/dast.yml"
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dast-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Run DAST on an isolated Compose stand
+        env:
+          ZAP_IMAGE: ${{ inputs.zap_image || 'ghcr.io/zaproxy/zaproxy:stable' }}
+        run: bash scripts/dast/run_dast.sh
+
+      - name: Publish summary
+        if: always()
+        run: |
+          if [ -f reports/dast/summary.md ]; then
+            cat reports/dast/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload DAST reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dast-${{ github.sha }}
+          path: reports/dast/
+          if-no-files-found: error

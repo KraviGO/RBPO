@@ -1,0 +1,101 @@
+# ZAP Automation Framework plan: authenticated pass (TEAM_PLAN 5.11).
+# The session token comes from POST /auth/login (scripts/dast/stand.py login) and reaches ZAP
+# only through `docker run --env-file`: ZAP_AUTH_HEADER, ZAP_AUTH_HEADER_VALUE and
+# ZAP_AUTH_HEADER_SITE make ZAP add "Authorization: Bearer ..." to every request to host "api".
+# The token is not written to this plan, the reports or the repository.
+env:
+  contexts:
+    - name: transcribai-api-session
+      urls:
+        - http://api:8000
+      includePaths:
+        - "http://api:8000.*"
+      excludePaths: []
+  vars:
+    JOB_ID: 00000000-0000-0000-0000-000000000000
+    ORDER_ID: 00000000-0000-0000-0000-000000000000
+    WORKSPACE_ID: 00000000-0000-0000-0000-000000000000
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    progressToStdout: true
+
+jobs:
+  - type: passiveScan-config
+    parameters:
+      scanOnlyInScope: true
+      maxAlertsPerRule: 20
+
+  - type: openapi
+    parameters:
+      apiFile: /zap/wrk/openapi.json
+      targetUrl: http://api:8000
+      context: transcribai-api-session
+
+  # 200 on closed routes shows that the pass really ran with a session, not against 401 pages.
+  - type: requestor
+    name: authenticated-access-baseline
+    requests:
+      - url: http://api:8000/auth/me
+        method: GET
+        responseCode: 200
+      - url: http://api:8000/billing/me
+        method: GET
+        responseCode: 200
+      - url: http://api:8000/workspaces/personal
+        method: GET
+        responseCode: 200
+      - url: http://api:8000/workspaces/${WORKSPACE_ID}
+        method: GET
+        responseCode: 200
+      - url: http://api:8000/jobs/${JOB_ID}
+        method: GET
+        responseCode: 200
+      - url: http://api:8000/transcripts/${JOB_ID}
+        method: GET
+        responseCode: 200
+      - url: http://api:8000/transcripts/${JOB_ID}/versions
+        method: GET
+        responseCode: 200
+      - url: http://api:8000/transcripts/${JOB_ID}/export/srt
+        method: GET
+        responseCode: 200
+      - url: http://api:8000/billing/orders/${ORDER_ID}
+        method: GET
+        responseCode: 200
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+
+  - type: activeScan
+    parameters:
+      context: transcribai-api-session
+      maxRuleDurationInMins: 3
+      maxScanDurationInMins: 30
+      threadPerHost: 2
+    policyDefinition:
+      defaultStrength: medium
+      defaultThreshold: medium
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk/authenticated
+      reportFile: zap-report.json
+      reportTitle: TranscribAI DAST - authenticated pass
+    risks: [info, low, medium, high]
+    confidences: [low, medium, high, confirmed]
+
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk/authenticated
+      reportFile: zap-report.html
+      reportTitle: TranscribAI DAST - authenticated pass
+    risks: [info, low, medium, high]
+    confidences: [low, medium, high, confirmed]
