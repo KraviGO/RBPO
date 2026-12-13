@@ -16,6 +16,39 @@ from app.models import Account, LoginSession
 from test_auth import login, register
 
 
+API_DOCS_ROUTES = {
+    "/openapi.json": "application/json",
+    "/docs": "text/html",
+    "/redoc": "text/html",
+    "/docs/oauth2-redirect": "text/html",
+}
+
+
+@pytest.mark.parametrize("path", API_DOCS_ROUTES)
+def test_api_docs_require_session(client, path):
+    for headers in ({}, {"Authorization": "Bearer " + secrets.token_urlsafe(32)}):
+        response = client.get(path, headers=headers)
+        assert response.status_code == 401
+        assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_api_docs_available_with_valid_session(client):
+    email = "schema@example.com"
+    assert register(client, email=email).status_code == 201
+    response = login(client, email=email)
+    assert response.status_code == 200
+    headers = {"Authorization": "Bearer " + response.json()["access_token"]}
+
+    for path, content_type in API_DOCS_ROUTES.items():
+        response = client.get(path, headers=headers)
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith(content_type)
+        if path == "/openapi.json":
+            paths = response.json()["paths"]
+            assert "/auth/me" in paths
+            assert API_DOCS_ROUTES.keys().isdisjoint(paths)
+
+
 class ClientPayload(BaseModel):
     user_id: UUID
 

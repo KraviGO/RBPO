@@ -18,10 +18,10 @@ from pathlib import Path
 from client import Api, notification, read_env_file, signed_headers
 
 LEAK_PATTERNS = ("Traceback", 'File "', "sqlalchemy", "psycopg", "site-packages", "/app/", "uvicorn")
+API_DOCS_ROUTES = ("/openapi.json", "/docs", "/redoc", "/docs/oauth2-redirect")
 CLOSED_ROUTES = ("/auth/me", "/billing/me", "/workspaces/personal", f"/jobs/{uuid.uuid4()}",
-                 f"/transcripts/{uuid.uuid4()}", f"/billing/orders/{uuid.uuid4()}", "/support/jobs")
-# Not in the SR-05 list of open routes; reported as observations, the team decides (F-10).
-UNLISTED_PUBLIC = ("/openapi.json", "/docs", "/redoc", "/no-such-route")
+                 f"/transcripts/{uuid.uuid4()}", f"/billing/orders/{uuid.uuid4()}", "/support/jobs",
+                 *API_DOCS_ROUTES)
 
 
 class Checks:
@@ -71,16 +71,15 @@ class Checks:
         observations.append((f"forged 43-char token -> {forged.status}", forged.status == 401))
         support = self.api.request("GET", "/support/jobs", token=self.token_a)
         observations.append((f"ordinary user session on /support/jobs -> {support.status}", support.status in (401, 403)))
-        for path in UNLISTED_PUBLIC:
-            reply = self.api.request("GET", path)
-            observations.append((f"observation: anonymous GET {path} -> {reply.status}, "
-                                 f"{reply.headers.get('content-type', '-')}", None))
+        missing = self.api.request("GET", "/no-such-route")
+        observations.append((f"observation: anonymous GET /no-such-route -> {missing.status}, "
+                             f"{missing.headers.get('content-type', '-')}", None))
         self.record("MC-01", "Closed routes reject anonymous and forged sessions", "SR-05, SR-08, T-11",
                     "401 with Bearer challenge on closed routes; support routes refuse user sessions", observations)
 
     def authenticated_routes(self):
         observations = []
-        for path in ("/auth/me", "/billing/me", "/workspaces/personal", "/openapi.json"):
+        for path in ("/auth/me", "/billing/me", "/workspaces/personal", *API_DOCS_ROUTES):
             reply = self.api.request("GET", path, token=self.token_a)
             observations.append((f"GET {path} with session -> {reply.status}", reply.status == 200))
         self.record("MC-02", "A valid session reaches closed routes", "SR-05",
