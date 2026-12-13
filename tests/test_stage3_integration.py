@@ -43,8 +43,30 @@ def test_shared_invitation_assigns_media_role_and_revocation_removes_access(clie
     job = enqueue(client, owner, workspace)
     assert run_once()
     transcript = f"/transcripts/{job}"
-    assert client.get(f"{transcript}/export/srt", headers=viewer).status_code == 200
+    expected_exports = {}
+    for extension in ("txt", "srt"):
+        export_path = f"{transcript}/export/{extension}"
+        owner_export = client.get(export_path, headers=owner)
+        viewer_export = client.get(export_path, headers=viewer)
+        assert owner_export.status_code == viewer_export.status_code == 200
+        assert "Учебная расшифровка" in viewer_export.text
+        assert viewer_export.content == owner_export.content
+        expected_exports[export_path] = owner_export.content
+
     edit = client.patch(transcript, headers=viewer, json={"expected_version": 1, "texts": ["Правка"]})
     assert edit.status_code == 403
     assert client.delete(f"/workspaces/{workspace}/members/{viewer_id}", headers=owner).status_code == 204
+    # Membership is revoked while the former viewer's session is still valid.
+    session = client.get("/auth/me", headers=viewer)
+    assert session.status_code == 200 and session.json()["id"] == viewer_id
     assert client.get(transcript, headers=viewer).status_code == 404
+
+    for export_path, expected_content in expected_exports.items():
+        denied = client.get(export_path, headers=viewer)
+        assert denied.status_code == 404
+        assert denied.json() == {"detail": "not_found"}
+        assert "content-disposition" not in denied.headers
+
+        owner_export = client.get(export_path, headers=owner)
+        assert owner_export.status_code == 200
+        assert owner_export.content == expected_content
