@@ -77,7 +77,9 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
 fi
 
 echo "== Isolated stand ($PROJECT, API on $BASE)"
-compose up --build --wait --wait-timeout 900
+compose build
+# API and worker both populate the same named volume on first creation.
+compose --parallel 1 up --no-build --wait --wait-timeout 900
 for service in api worker payment db; do
   container=$(compose ps -q "$service")
   printf '%s %s %s\n' "$service" "$(docker inspect --format '{{.Image}}' "$container")" \
