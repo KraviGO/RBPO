@@ -62,3 +62,11 @@
 | M3 | 5.12 | [Ручные проверки MC-01–MC-09](scripts/dast/manual_checks.py) для свойств, которые ZAP не распознаёт. Исправлены [F-08](docs/findings-register.md#f-08) ([предел тела запроса](app/request_limits.py), [тесты](tests/test_request_limits.py)) и [F-09](docs/findings-register.md#f-09) ([заголовки и CSP](app/errors.py), [тесты](tests/test_security_headers.py)), F-10 передан M1. [Повторный прогон](https://github.com/KraviGO/RBPO/actions/runs/49016316641): MC-01–MC-09 пройдены, 10021 и 10055-13 устранены. |
 | M3 | 5.13 | Цепочка [AVC-03](docs/evidence/AVC-03-dast.md) по DAST. |
 | M3 | 5.14 | [Сводный реестр](docs/findings-register.md) по шести классам: записи F-01–F-10 со статусом и состоянием, связи сигналов одной причины, сведение веток этапа 5 в одну интеграционную. |
+
+## Этап 6. Защищённый выпуск
+
+| Участник | Задачи | Результат |
+| --- | --- | --- |
+| M2 | 6.2 | Сверены сырые отчёты базового прогона CI и сведения Debian по открытым сигналам. В [триаже M2](docs/findings-register.md#триаж-m2-перед-выпуском) указаны применимость, меры, владелец, срок и условия пересмотра F-06. |
+| M2 | 6.4 | Подготовлена [инструкция воспроизведения](docs/release/reproduce.md) для сборки, сквозной проверки, тестов PostgreSQL и анализа образов. Добавлена ссылка из [паспорта](PROJECT.md#отчёты-ci). |
+| M2 | 6.9 | Сверена цепочка свойства [T-01](docs/threat-model.md#t-01) → [SR-01](docs/security-requirements.md#sr-01) → [D-02](docs/design-decisions.md#d-02) → [EC-02](docs/evidence/EC-02-upload-validation.md). Цепочка автоматизированной проверки [AVC-02](docs/evidence/AVC-02-supply-chain.md) связана с [отчётами CI и повторным триажем](docs/findings-register.md#триаж-m2-перед-выпуском). Итоговая сверка выполняется для выбранного кандидата. |
