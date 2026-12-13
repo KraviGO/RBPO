@@ -15,6 +15,10 @@
 | Образ | Trivy 0.77.0 по образам (пакеты Debian и Python) | Те же образы | M2 | Уязвимые системные пакеты и сборочные инструменты в рабочих образах | F-05–F-07 |
 | DAST | ZAP 2.17.1 (2 прохода) и ручные проверки MC-01–MC-09 | `2213bedf0322f86fa21422690124b0dbebe27ec3` → `e0820a2556eb3d64b4ccd32fb91fb7407d6c9728`, [AVC-03](evidence/AVC-03-dast.md) | M3 | Базовый прогон: 5 правил ZAP с сигналами, 2 подтверждены (одна причина), 3 информационных. Повторный: только 3 информационных. Ручные проверки: 2 дефекта, 1 расхождение с требованием | F-08–F-10 |
 
+## Прогоны после интеграции
+
+На [`8c2e5e8`](https://github.com/KraviGO/RBPO/commit/8c2e5e82923f89e5157b70a03133cd5413a09f6d) все пять проверок GitHub Actions завершились успешно и сохранили артефакты. Снимки в таблице выше относятся к отдельным прогонам, на которых разбирались находки. [Сборка и JUnit](https://github.com/KraviGO/RBPO/actions/runs/49051732621/artifacts/16650095414) · [Semgrep](https://github.com/KraviGO/RBPO/actions/runs/49051732572/artifacts/16649153967) · [Gitleaks](https://github.com/KraviGO/RBPO/actions/runs/49051732548/artifacts/16648893729) · [SBOM, SCA и образы](https://github.com/KraviGO/RBPO/actions/runs/49051732541/artifacts/16649334568) · [DAST](https://github.com/KraviGO/RBPO/actions/runs/49051732569/artifacts/16650310895)
+
 ## Сводный список записей
 
 | ID | Класс | Источник и правило | Зона, владелец | Статус | Состояние | Связи |
@@ -52,7 +56,7 @@
 
 Сверены также push-прогоны. Semgrep на `9feacd936d5a668767b59dbda8b023760bbc80a9` дал те же 0 сигналов на тех же файлах. Gitleaks на `c0cb32659e3cee993c25fde8caefe218268ea17a` дал тот же набор из 11 fingerprints по 88 коммитам. Конфигурации совпали с конфигурациями соответствующих PR-прогонов. [Артефакт Semgrep](https://github.com/KraviGO/RBPO/actions/runs/48970771779/artifacts/16615520319) · [Артефакт Gitleaks](https://github.com/KraviGO/RBPO/actions/runs/48973100213/artifacts/16616635325)
 
-На момент разбора PR #27 и #28 открыты и направлены в `main` с базой `59da024b62b4f818c90366d2112ea2c5757ffe2d`. Результаты относятся к двум отдельным прогонам, каждый со своим проверенным SHA. [PR #27](https://github.com/KraviGO/RBPO/pull/27) · [PR #28](https://github.com/KraviGO/RBPO/pull/28)
+PR #27 и #28 влиты в `main`. Результаты в таблице выше относятся к двум отдельным прогонам до слияния, каждый со своим проверенным SHA. [PR #27](https://github.com/KraviGO/RBPO/pull/27) · [PR #28](https://github.com/KraviGO/RBPO/pull/28)
 
 ### Решения по сигналам Gitleaks
 
@@ -67,7 +71,7 @@
 ### F-02. Пустое поле секрета платёжного вебхука в шаблоне
 
 - **Правило и указатели** — `transcribai-credential-assignment`, `.env.example:10–11`. Три сигнала. [`22e74df`](https://github.com/KraviGO/RBPO/blob/22e74df338b03c326d68d13eb1db333da9b521b0/.env.example#L10-L11) · [`925c47e`](https://github.com/KraviGO/RBPO/blob/925c47edd979de7a45ebfa9647c81cf6f19ccdaa/.env.example#L10-L11) · [`990ec12`](https://github.com/KraviGO/RBPO/blob/990ec1297e3a37f2b922cc1e74fc6f6da4817048/.env.example#L10-L11)
-- **Риск и проверка** — раскрытие общего секрета нарушило бы гарантию подлинности уведомления [SR-09](security-requirements.md#sr-09). Во всех трёх ревизиях поле `TRANSCRIBO_PAYMENT_WEBHOOK_SECRET` пустое. Воспроизведение выражения правила с указанной строки даёт переход через перевод строки и захват присваивания `TRANSCRIBO_PAYMENT_PROVIDER_URL` на следующей строке. Диапазон совпадает с отчётом. В `main` поле секрета также пустое. [`.env.example` в `main`](https://github.com/KraviGO/RBPO/blob/59da024b62b4f818c90366d2112ea2c5757ffe2d/.env.example#L17-L22)
+- **Риск и проверка** — раскрытие общего секрета нарушило бы гарантию подлинности уведомления [SR-09](security-requirements.md#sr-09). Во всех трёх ревизиях поле `TRANSCRIBO_PAYMENT_WEBHOOK_SECRET` пустое. Воспроизведение выражения правила с указанной строки даёт переход через перевод строки и захват присваивания `TRANSCRIBO_PAYMENT_PROVIDER_URL` на следующей строке. Диапазон совпадает с отчётом. На базовом коммите разбора поле секрета также пустое. [`.env.example` на `59da024`](https://github.com/KraviGO/RBPO/blob/59da024b62b4f818c90366d2112ea2c5757ffe2d/.env.example#L17-L22)
 - **Статус и решение** — **ложный**, закрыт по проверке исходника и правила. M1 пересматривает запись при изменении шаблона, регулярного выражения или появлении непустого значения поля.
 
 ### F-03. Фиксированный ключ в тестах платёжного API
