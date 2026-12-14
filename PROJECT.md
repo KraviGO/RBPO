@@ -305,6 +305,8 @@ python -m uvicorn payment_stub.main:app --host 127.0.0.1 --port 8081
 
 Сборка, сквозной сценарий, тесты и анализ образов перед выпуском описаны в [инструкции воспроизведения](docs/release/reproduce.md).
 
+Решение о выпуске кандидата `ek3` и карта свидетельств: [release-decision.md](docs/release/release-decision.md), [evidence-index.md](docs/release/evidence-index.md).
+
 На [`8c2e5e8`](https://github.com/KraviGO/RBPO/commit/8c2e5e82923f89e5157b70a03133cd5413a09f6d) GitHub Actions собрал оба образа и выполнил 130 тестов на PostgreSQL. Артефакт содержит JUnit-отчёт и SHA проверенного коммита. Отчёты проверок безопасности собраны в реестре. [JUnit](https://github.com/KraviGO/RBPO/actions/runs/49051732621/artifacts/16650095414) · [Прогоны безопасности](docs/findings-register.md#прогоны-после-интеграции)
 
 ### Проверка воспроизведением

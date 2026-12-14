@@ -61,6 +61,9 @@ TranscribAI это веб-сервис для транскрибации ауд�
 - [Цепочка AVC-01 — статический анализ и поиск секретов](docs/evidence/AVC-01-sast-secrets.md)
 - [Цепочка AVC-02 — анализ зависимостей и образов](docs/evidence/AVC-02-supply-chain.md)
 - [Цепочка AVC-03 — динамическая проверка (DAST)](docs/evidence/AVC-03-dast.md) и [её область](dast/scope.md)
+- [Инструкция воспроизведения](docs/release/reproduce.md)
+- [Индекс свидетельств](docs/release/evidence-index.md)
+- [Решение о выпуске](docs/release/release-decision.md)
 
 ## Структура репозитория
 
