@@ -2,7 +2,7 @@
 
 **Ответственный:** M1.
 **Тип:** подтверждение свойства безопасности. 
-**Статус:** подтверждено целевым прогоном на PostgreSQL 16 в ветке интеграции этапа 3.
+**Статус:** подтверждено на PostgreSQL 16 в целевом прогоне этапа 3 и повторно в CI на срезе `main` для шага 6.9.
 
 ## 1. Подтверждаемое свойство
 
@@ -26,7 +26,7 @@
 
 ## 5. Реализация
 
-Новый тест добавляется данным коммитом документации; продуктовый код не изменяется.
+В рамках EC-01 добавлен целевой тест существующей политики доступа.
 
 1. [app/auth_guard.py](../../app/auth_guard.py), `require_authentication()` вызывает `find_account()` из [app/access.py](../../app/access.py): проверяет хеш Bearer-токена, срок сессии и отсутствие служебной роли. Проверенная идентичность сохраняется в `request.state`; `current_account()` возвращает серверный UUID.
 2. [app/api.py](../../app/api.py), `job_in_workspace()` связывает `Job → Upload → Workspace` по данным БД. Клиентский `job_id` используется для поиска, но не даёт права доступа.
@@ -54,6 +54,8 @@ def read_transcript(job_id: UUID, actor: Actor, db: Database):
 Целевой прогон: Python 3.12.3, PostgreSQL 16.15, FastAPI TestClient, полный checkout ветки интеграции этапа 3 (main + feat/support-m1 + docs/evidence-ec01-m1 + docs/access-update-m1). Использована PostgreSQL-фикстура проекта [tests/conftest.py](../../tests/conftest.py): отдельная временная схема, миграции Alembic до head (0004). Фактический вывод: [EC-01-test-output.txt](EC-01-test-output.txt), `1 passed`. В том же прогоне полный набор тестов: 76 passed.
 
 Ранее тест был предварительно выполнен на воспроизведённом SQLite-стенде (Python 3.13.5); тот результат заменён целевым.
+
+При сверке 6.9 проверен отчёт CI на `main` [`0c28fc793062b122582416e145d0d086bc2c46e8`](https://github.com/KraviGO/RBPO/commit/0c28fc793062b122582416e145d0d086bc2c46e8). В PostgreSQL-прогоне `tests.test_ec01_access::test_ec01_foreign_transcript_isolation` прошёл, без падений и пропусков. Полный набор на этом SHA — 130 тестов. Результат относится к указанному срезу. Для выпуска свидетельство привязывается к итоговому SHA. [JUnit](https://github.com/KraviGO/RBPO/actions/runs/49110311824/artifacts/16674821356)
 
 ## 8. Вывод и границы
 
